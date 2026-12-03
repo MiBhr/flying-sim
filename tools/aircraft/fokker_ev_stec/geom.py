@@ -661,8 +661,9 @@ def build_tail():
 
     # fin [plan side view]: low triangle in front of the rudder post
     fin_base_z = STAB_Z + STAB_T / 2 - 0.004
-    fin = [(FIN_LE_Y, fin_base_z), (RUD_HINGE_Y + g, fin_base_z), (RUD_HINGE_Y + g, FIN_TOP_Z),
-           (RUD_HINGE_Y + 0.06, FIN_TOP_Z)]
+    # triangle: its upper edge is one straight diagonal from the leading edge to the top of the
+    # rudder post [plan side view]
+    fin = [(FIN_LE_Y, fin_base_z), (RUD_HINGE_Y + g, fin_base_z), (RUD_HINGE_Y + g, FIN_TOP_Z)]
     static("Stab_V", "Exterior", mk.lens_plate(fin, 0.030, "Mat_Lozenge", origin=(0, 0, 0),
                                               u=(0, 1, 0), v=(0, 0, 1), inset=0.02))
 
@@ -670,10 +671,26 @@ def build_tail():
     # ellipse centre 0.105 m aft of the hinge, semi-axes 0.441 (fore-aft) x 0.50 (vertical)
     H = RUD_HINGE_Y
     ce_y, ce_z, ra, rb = H - 0.105, 0.60, 0.441, 0.50
-    bal_z = FIN_TOP_Z + 0.012
-    # the balance area's lower edge meets the ellipse without a step [plan side view]
-    rud_outline = [(H - g, -0.049), (H - g, bal_z)]
-    a0 = math.degrees(math.asin((bal_z - ce_z) / rb))
+    # the balance area ahead of the hinge sits on the fin: its lower edge runs parallel to the
+    # fin's diagonal upper edge, one hinge gap above it, up to where it meets the ellipse
+    # [plan side view]
+    fin_k = (FIN_TOP_Z - fin_base_z) / ((H + g) - FIN_LE_Y)  # dz/dy of the fin's upper edge
+    gap_z = 2 * g / math.cos(math.atan(fin_k))
+
+    def bal_edge(y):
+        return FIN_TOP_Z + (y - (H + g)) * fin_k + gap_z
+
+    def miss(a):
+        return ce_z + rb * math.sin(a) - bal_edge(ce_y + ra * math.cos(a))
+
+    lo, hi = math.radians(-60.0), math.radians(90.0)
+    if not (miss(lo) < 0 < miss(hi)):
+        raise ValueError("rudder: balance edge does not meet the rudder ellipse")
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if miss(mid) < 0 else (lo, mid)
+    a0 = math.degrees((lo + hi) / 2)
+    rud_outline = [(H - g, -0.049), (H - g, bal_edge(H - g))]
     for k in range(0, 29):
         a = math.radians(lerp(a0, 240.0, k / 28))
         rud_outline.append((ce_y + ra * math.cos(a), ce_z + rb * math.sin(a)))

@@ -167,7 +167,7 @@ about +-10 mm per pixel. "model" = measured from the generated geometry by `buil
 | ailerons | 2.30 .. 3.91 m from the centreline, chord 0.30 .. 0.22 m, 0.407 m2 each | plan, top view; area from the model |
 | tailplane | root leading edge 4.008 m aft of datum, fixed half-span 1.107 m, tip 1.397 m | plan, top view |
 | elevator | hinge 5.246 m, trailing edge 5.683 m aft of datum, 0.556 m2 per half; V cut-out for the rudder 0.05 m wide at the hinge, 0.22 m at the trailing edge (half-widths) | plan; cut-out from `reference/profile_arma_hobby_4view.webp` (the plan draws it wider: 0.34 m); area from the model |
-| fin / rudder | fin 4.27 .. 5.316 m, top 0.68 m; rudder ellipse 0.88 x 1.00 m, top 1.10 m above thrust line, 0.554 m2 | plan, side view; area from the model |
+| fin / rudder | fin 4.27 .. 5.316 m, top 0.68 m; rudder ellipse 0.88 x 1.00 m, top 1.10 m above thrust line, 0.566 m2; fin + rudder 0.704 m2 | plan, side view; area from the model |
 | fuselage | firewall 0.63 m, stern post 5.316 m aft of datum (0.06 m wide there); width 0.79 m; depth 0.75 m at the front; lines from 8 stations | plan, side + top view, sections A-A .. D-D |
 | cowling | radius 0.50 m, flat-cut at the fuselage bottom line | plan, side/front view |
 | axle | 0.944 m aft of datum, 1.270 m below the thrust line | plan, side + front view |
@@ -210,8 +210,9 @@ The model's orthographic side silhouette was laid over the plan's side view at t
 undercarriage, fin, rudder, tailplane line and tail skid coincide within the line width of the
 drawing (about 15 mm). Corrected after this check: cockpit cut-out now dips to the longeron line
 (parabolic decking, wider oval), guns moved 0.11 .. 0.23 m aft, windscreen made small and arched,
-rudder balance edge without a step, tail skid shortened, step moved. Remaining known difference:
-the lower edge of the rudder balance area is straight (the plan rounds it, up to 40 mm).
+tail skid shortened, step moved; the fin is a plain triangle and the lower edge of the rudder's
+balance area runs parallel to the fin's diagonal upper edge, one hinge gap (16 mm) above it, so
+there is no open notch between fin and rudder.
 `profile_002_side.webp` and `profile_baczkowski_1985.png` in `reference/` are further side
 profiles used for this comparison (shape of the windscreen and of the cockpit cut-out).
 
@@ -310,7 +311,7 @@ profiles used for this comparison (shape of the windscreen and of the cockpit cu
 
 | | LOD0 | LOD1 | LOD2 | limit |
 |---|---|---|---|---|
-| Exterior triangles | 30 619 | 11 428 | 3 952 | 150 000 |
+| Exterior triangles | 30 611 | 11 420 | 3 943 | 150 000 |
 | Engine bay triangles | 20 968 | 7 352 | 2 116 | 60 000 |
 | Cockpit triangles | 6 250 | 760 (`Cockpit_LOD1`) | - | 60 000 |
 | Textures, decoded with mips | 28.7 MB | | | 128 MB |
