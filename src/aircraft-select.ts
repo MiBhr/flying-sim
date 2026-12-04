@@ -1,0 +1,30 @@
+// Which aircraft the simulator flies: chosen with `?aircraft=<id>` in the page address, so the
+// world, loop and renderer registry are built once per page load for exactly one model.
+
+export const AIRCRAFT = [
+  { id: 'fokker_ev_stec', label: 'Fokker E.V' },
+  { id: 'albatros_b2', label: 'Albatros B.IIa "Ada"' },
+] as const;
+
+export type AircraftId = (typeof AIRCRAFT)[number]['id'];
+
+export const DEFAULT_AIRCRAFT: AircraftId = 'fokker_ev_stec';
+
+const QUERY_KEY = 'aircraft';
+
+function isAircraftId(value: string): value is AircraftId {
+  return AIRCRAFT.some((a) => a.id === value);
+}
+
+/** The aircraft named by `?aircraft=` in `search`; the default when missing or unknown. */
+export function aircraftFromSearch(search: string): AircraftId {
+  const value = new URLSearchParams(search).get(QUERY_KEY);
+  return value !== null && isAircraftId(value) ? value : DEFAULT_AIRCRAFT;
+}
+
+/** `search` with `?aircraft=` set to `id`, other parameters kept. */
+export function searchWithAircraft(search: string, id: AircraftId): string {
+  const params = new URLSearchParams(search);
+  params.set(QUERY_KEY, id);
+  return `?${params.toString()}`;
+}

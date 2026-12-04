@@ -854,7 +854,8 @@ function checkBoundary() {
     for (const f of files) {
       if (/\.(blend|blend1|py)$/.test(f) || /(^|\/)(reference|tools)\//.test(f))
         fail(`dist/${f}: tooling content in the build`);
-      if (f.endsWith('.glb') && !f.startsWith(path.join('models', ID) + path.sep))
+      // other aircraft ship their own models/<id>/<file>.glb; only stray .glb files elsewhere fail
+      if (f.endsWith('.glb') && !/^models[\\/][^\\/]+[\\/][^\\/]+\.glb$/.test(f))
         fail(`dist/${f}: unexpected model file`);
     }
   }

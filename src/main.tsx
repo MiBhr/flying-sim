@@ -17,15 +17,21 @@ import { CloudLayer, Fog, Moon, SkyDome, StarField, SunLight } from '@usf/render
 import { createAnimationFrameDriver, createSimulationLoop } from '@usf/runtime';
 import { UsfProvider } from '@usf/ui';
 import { createWorld } from '@usf/world';
-import { StrictMode } from 'react';
+import { type ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  AIRCRAFT,
+  type AircraftId,
+  aircraftFromSearch,
+  searchWithAircraft,
+} from './aircraft-select.js';
 import { cameraFloor, keepAboveGround } from './camera-floor.js';
 import { CAMERA_FAR, CAMERA_FOV, CameraLens } from './camera-lens.js';
 import { type CockpitCamera, createCockpitCamera } from './cockpit-camera.js';
 import { INPUT_MAP } from './input-map.js';
 import { createCraftOrbitCamera } from './orbit-camera.js';
 import { createPointFollowCamera, type PointFollowCamera } from './point-follow-camera.js';
-import { ASSETS, createRenderers } from './renderers.js';
+import { assetsFor, createRenderers } from './renderers.js';
 import {
   CRAFT_START,
   createCraftControlSystem,
@@ -34,6 +40,10 @@ import {
   GROUND_LEVEL,
   type Scene,
 } from './scene.js';
+
+// One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
+const aircraft = aircraftFromSearch(window.location.search);
+const ASSETS = assetsFor(aircraft);
 
 const world = createWorld();
 const scene = createScene(world);
@@ -132,11 +142,35 @@ const cockpitCamera = createCockpitCamera(
 );
 // No camera ever goes below the terrain.
 const cameras = keepAboveGround(createCameras(scene, followCamera, cockpitCamera), GROUND_LEVEL);
-const renderers = createRenderers({
+const renderers = createRenderers(aircraft, {
   onFollowCameraPoint: (offset) => followCamera.setOffset(offset),
   onCockpitPoints: (points) => cockpitCamera.setPoints(points),
 });
 preloadAssets(ASSETS, Object.keys(ASSETS));
+
+/** Aircraft picker: choosing another aircraft reloads the page with it in the address. */
+function AircraftPicker({ current }: { readonly current: AircraftId }): ReactNode {
+  return (
+    <label className="aircraft-picker">
+      Aircraft{' '}
+      <select
+        value={current}
+        onChange={(e) => {
+          window.location.search = searchWithAircraft(
+            window.location.search,
+            e.target.value as AircraftId,
+          );
+        }}
+      >
+        {AIRCRAFT.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 const container = document.getElementById('root');
 if (container === null) {
@@ -154,6 +188,7 @@ createRoot(container).render(
         <CloudLayer />
         <Fog />
       </SimulationView>
+      <AircraftPicker current={aircraft} />
       <p className="credits">{BRIGHT_STARS.licence}</p>
     </UsfProvider>
   </StrictMode>,
