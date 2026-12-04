@@ -59,7 +59,7 @@ MATERIALS = {
     "Mat_Copper": ((0.72, 0.42, 0.28), 1.0, 0.35, None, None, {}),
     "Mat_Wood_Prop": ((1, 1, 1), 0.0, 0.35, "Tex_Wood_Prop", 0.25, {}),
     "Mat_Wood_Ply": ((1, 1, 1), 0.0, 0.6, "Tex_Wood_Ply", 0.5, {"double_sided": True}),
-    "Mat_Rubber": ((0.16, 0.16, 0.16), 0.0, 0.9, None, None, {}),
+    "Mat_Rubber": ((0.50, 0.50, 0.48), 0.0, 0.9, None, None, {}),
     "Mat_Bungee": ((0.75, 0.72, 0.62), 0.0, 0.9, None, None, {}),
     "Mat_Glass": ((0.85, 0.92, 0.95), 0.0, 0.05, None, None,
                   {"alpha": "BLEND", "opacity": 0.22, "double_sided": True}),

@@ -593,18 +593,23 @@ def build_fuselage():
         rolls.append(mk.polytube(path, 0.024, 10, "Mat_Leather_Maroon", caps=False))
     static("Cockpit_Coamings", "Exterior", merge(rolls))
 
-    # windscreens 23 (observer) and 23a (pilot): small curved celluloid screens [booklet 23/23a]
+    # windscreens 23 (observer) and 23a (pilot): small curved celluloid screens [booklet 23/23a].
+    # In plan each wraps the front of its opening just outside the leather roll (centre forward,
+    # sides swept aft); the foot sits on the crowned deck, the top edge is level and leans aft.
     screens = []
-    for s_front, w, h in ((1.36, 0.42, 0.17), (2.43, 0.46, 0.19)):
-        z0 = fus_z_at(s_front, 0.0, True) + 0.01
+    for name, w, h in (("Front", 0.42, 0.17), ("Rear", 0.46, 0.19)):
+        s0, s1 = COCKPITS[name]
+        cy, rr = -(s0 + s1) / 2, COCKPIT_HW + 0.045
+        y_c = cy + rr
+        z_top = fus_z_at(-y_c, 0.0, True) + 0.005 + h
         n = 12
         pts_lo, pts_hi = [], []
         for k in range(n + 1):
-            a = math.radians(-60 + 120 * k / n)
-            x = w / 2 * math.sin(a) / math.sin(math.radians(60))
-            y = -s_front + 0.10 * (1 - math.cos(a))
-            pts_lo.append((x, y, z0))
-            pts_hi.append((x * 0.92, y - h * math.tan(math.radians(28)), z0 + h))
+            x = w / 2 * (-1 + 2 * k / n)
+            y = cy + rr * math.sqrt(1 - (x / rr) ** 2)
+            pts_lo.append((x, y, fus_z_at(-y, x, True) + 0.005))
+            pts_hi.append((x * 0.92, cy + rr * math.sqrt(1 - (x * 0.92 / rr) ** 2)
+                           - h * math.tan(math.radians(28)), z_top))
         glass = mk.loft([pts_lo, pts_hi], "Mat_Celluloid", closed=False)
         frame = merge([mk.polytube(pts_lo, 0.006, 6, "Mat_Steel_Dark"),
                        mk.polytube(pts_hi, 0.005, 6, "Mat_Steel_Dark"),

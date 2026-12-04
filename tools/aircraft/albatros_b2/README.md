@@ -289,7 +289,7 @@ The owner confirmed the card model's camouflage, **"Alb. B.II 1302/15 Ada"** (sh
   ahead of s 1.30, and the underside ahead of s 1.00 (`NOSE_CAP_S`, `NOSE_DECK_S`,
   `NOSE_SILL_H`, `NOSE_CHIN_S` in geom.py). The side panels with the louvres behind the cap carry
   the camouflage, as on the museum aircraft and the card-model photos; struts and undercarriage legs brown wood
-  (Ark.5 13c/13cP), wheels black tyres with steel rims and spokes.
+  (Ark.5 13c/13cP), wheels grey (zinc-oxide) rubber tyres with steel rims and spokes.
 - Chequerboards (red top-left as seen from outside): fuselage sides at s 2.85-3.47, rudder both
   sides; upper wing top near the tips (with a white border and red outline, split at the aileron
   hinge); lower wing undersides.
