@@ -11,6 +11,7 @@ import { useWorld } from '@usf/ui';
 import type { ReactNode } from 'react';
 import * as albatros from './aircraft/albatros_b2/renderer.js';
 import * as fokker from './aircraft/fokker_ev_stec/renderer.js';
+import * as pzlLos from './aircraft/pzl_los/renderer.js';
 import type { AircraftId } from './aircraft-select.js';
 import type { CockpitPoints } from './cockpit-camera.js';
 
@@ -54,6 +55,11 @@ const AIRCRAFT_MODULES: Readonly<Record<AircraftId, AircraftModule>> = {
     assetId: albatros.MODEL_ASSET_ID,
     asset: albatros.MODEL_ASSET,
     create: (hooks) => albatros.createAlbatrosRenderer(hooks),
+  },
+  pzl_los: {
+    assetId: pzlLos.MODEL_ASSET_ID,
+    asset: pzlLos.MODEL_ASSET,
+    create: (hooks) => pzlLos.createPzlLosRenderer(hooks),
   },
 };
 

@@ -4,6 +4,7 @@
 export const AIRCRAFT = [
   { id: 'fokker_ev_stec', label: 'Fokker E.V' },
   { id: 'albatros_b2', label: 'Albatros B.IIa "Ada"' },
+  { id: 'pzl_los', label: 'PZL.37B Łoś' },
 ] as const;
 
 export type AircraftId = (typeof AIRCRAFT)[number]['id'];
