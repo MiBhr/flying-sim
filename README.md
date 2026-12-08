@@ -28,9 +28,9 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## How USF is used (USF Blueprint 2.9.0, OD-15)
 
-- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.1.0`).
+- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.6.1`).
 - `vendor/usf/packages/*` are part of this project's npm workspaces; the app depends on
-  `@usf/*` at the exact version (`0.1.0`).
+  `@usf/*` at the exact version (`0.6.1`).
 - No library build: the USF packages export TypeScript source, which Vite and `tsc` use directly.
 - The peer libraries (React, three.js, React Three Fiber) and the type packages use the exact
   versions pinned in USF's root `package.json`; `tsconfig.json` extends USF's strict base config.
