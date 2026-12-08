@@ -13,7 +13,9 @@ import {
   preloadAssets,
   SimulationView,
 } from '@usf/render';
-import { CloudLayer, Fog, Moon, SkyDome, StarField, SunLight } from '@usf/render/sky';
+// Experimental in USF 0.6.0: outside the render contracts, may change in any release.
+import { VolumetricCloudsProto } from '@usf/render/experimental';
+import { Fog, Moon, SkyDome, StarField, SunLight } from '@usf/render/sky';
 import { createAnimationFrameDriver, createSimulationLoop } from '@usf/runtime';
 import { UsfProvider } from '@usf/ui';
 import { createWorld } from '@usf/world';
@@ -45,6 +47,14 @@ import {
 const aircraft = aircraftFromSearch(window.location.search);
 const ASSETS = assetsFor(aircraft);
 
+/** Look of the volumetric clouds; the other settings keep USF's defaults. */
+const CLOUD_SETTINGS = {
+  exposureEv: 0.4,
+  density: 0.053,
+  ambientBottom: 0.2,
+  farSoftness: 0.85,
+};
+
 const world = createWorld();
 const scene = createScene(world);
 const input = createInput({ map: INPUT_MAP });
@@ -63,8 +73,10 @@ const loop = createSimulationLoop({
         {
           id: 'low',
           form: 'cumuliform',
-          coverage: 0.3,
-          baseAltitudeM: 2000,
+          // Base and thickness of USF's "fair" sky preset (fair-weather cumulus).
+          coverage: 0.5,
+          baseAltitudeM: 1500,
+          thicknessM: 1500,
           wind: { x: 8, y: 0, z: -3 },
         },
       ],
@@ -193,7 +205,7 @@ createRoot(container).render(
         <SunLight />
         <Moon />
         <StarField catalog={BRIGHT_STARS} />
-        <CloudLayer />
+        <VolumetricCloudsProto settings={CLOUD_SETTINGS} />
         <Fog />
       </SimulationView>
       <AircraftPicker current={aircraft} />
