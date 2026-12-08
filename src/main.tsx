@@ -59,7 +59,15 @@ const loop = createSimulationLoop({
       location: { latitudeDeg: 50, longitudeDeg: 20, altitudeM: 0 },
       timeScale: 60,
       timeZone: 'UTC',
-      clouds: { coverage: 0.3, wind: { x: 8, y: 0, z: -3 } },
+      cloudLayers: [
+        {
+          id: 'low',
+          form: 'cumuliform',
+          coverage: 0.3,
+          baseAltitudeM: 2000,
+          wind: { x: 8, y: 0, z: -3 },
+        },
+      ],
     }),
     createCraftControlSystem(scene),
     createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),
