@@ -69,6 +69,7 @@ const loop = createSimulationLoop({
       location: { latitudeDeg: 50, longitudeDeg: 20, altitudeM: 0 },
       timeScale: 60,
       timeZone: 'UTC',
+      atmosphere: { turbidity: 1 },
       cloudLayers: [
         {
           id: 'low',
