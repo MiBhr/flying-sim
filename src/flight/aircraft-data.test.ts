@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { FLIGHT_DATA } from '../aircraft/flight-data.js';
+import { type AircraftFlightData, validateFlightData } from './aircraft-data.js';
+import { parseAircraftFiles } from './load.js';
+import { collidersPath, modelPath, readPublicFile } from './test-files.test-helpers.js';
+
+async function fsimOf(id: string) {
+  return parseAircraftFiles(
+    await readPublicFile(modelPath(id)),
+    await readPublicFile(collidersPath(id)),
+  ).fsim;
+}
+
+const FSIM = { fokker_d7: await fsimOf('fokker_d7'), pzl_los: await fsimOf('pzl_los') };
+
+function dataOf(id: 'fokker_d7' | 'pzl_los'): AircraftFlightData {
+  const data = FLIGHT_DATA[id];
+  if (data === undefined) {
+    throw new Error(`no flight data for ${id}`);
+  }
+  return data;
+}
+
+describe('validateFlightData', () => {
+  it.each(['fokker_d7', 'pzl_los'] as const)('accepts the shipped data of %s', (id) => {
+    expect(() => validateFlightData(dataOf(id), FSIM[id])).not.toThrow();
+  });
+
+  it('rejects a calibration multiplier outside [0.7, 1.4]', () => {
+    const data = dataOf('fokker_d7');
+    const bad = { ...data, calibration: { ...data.calibration, cd0: 1.5 } };
+    expect(() => validateFlightData(bad, FSIM.fokker_d7)).toThrow(/calibration\.cd0/);
+  });
+
+  it('requires a climb figure', () => {
+    const data = dataOf('fokker_d7');
+    const bad = {
+      ...data,
+      published: data.published.filter(
+        (p) => p.kind !== 'climb_rate' && p.kind !== 'time_to_altitude',
+      ),
+    };
+    expect(() => validateFlightData(bad, FSIM.fokker_d7)).toThrow(/published/);
+  });
+
+  it('requires one engine entry per fsim engine', () => {
+    const data = dataOf('pzl_los');
+    const bad = { ...data, engines: data.engines.slice(0, 1) };
+    expect(() => validateFlightData(bad, FSIM.pzl_los)).toThrow(/engines/);
+  });
+
+  it('requires an airfoil for every surface', () => {
+    const data = dataOf('fokker_d7');
+    const { Stab_V: _removed, ...airfoils } = data.airfoils;
+    expect(() => validateFlightData({ ...data, airfoils }, FSIM.fokker_d7)).toThrow(/Stab_V/);
+  });
+
+  it('requires a retract time exactly for retractable gear', () => {
+    const data = dataOf('fokker_d7');
+    const bad = { ...data, gear: { ...data.gear, retractTimeS: 8 } };
+    expect(() => validateFlightData(bad, FSIM.fokker_d7)).toThrow(/retractTimeS/);
+  });
+});

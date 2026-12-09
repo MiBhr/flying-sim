@@ -1,0 +1,91 @@
+// Control linkages (spec §7.3): one per control kind. The cockpit sets a target deflection; the
+// surfaces move towards it at a rate limit. Signs: roll +1 right wing down, pitch +1 nose up,
+// yaw +1 nose right; fsim maps a surface command c to `c · command_sign` of its `positive` sense.
+
+import type { Airframe } from '../airframe.js';
+import type { CockpitControls } from '../cockpit.js';
+import type { ControlKind, FsimControl } from '../fsim.js';
+import type { Subsystem } from './subsystem.js';
+
+export interface LinkageState {
+  readonly deflectionsRad: Readonly<Record<string, number>>;
+}
+
+const DEG = Math.PI / 180;
+const DEFAULT_STICK_RATE_DEG_S = 120;
+const DEFAULT_FLAP_RATE_DEG_S = 10;
+/** Share of the elevator travel a full trim input moves its neutral (assumed). */
+const TRIM_ELEVATOR_SHARE = 0.3;
+
+const KINDS: readonly ControlKind[] = ['aileron', 'elevator', 'rudder', 'flap', 'trim_tab'];
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+/** Surface command in [−1, 1] (positive = the fsim `positive` sense) → radians within its travel. */
+function toRadians(c: FsimControl, command: number): number {
+  const s = clamp(command, -1, 1);
+  return s >= 0 ? s * c.maxRad : -s * c.minRad;
+}
+
+function targetRad(c: FsimControl, cockpit: CockpitControls, airframe: Airframe): number {
+  switch (c.kind) {
+    case 'aileron':
+      return toRadians(c, -cockpit.stick.roll * c.commandSign);
+    case 'elevator':
+      return toRadians(
+        c,
+        -(cockpit.stick.pitch + TRIM_ELEVATOR_SHARE * cockpit.trim) * c.commandSign,
+      );
+    case 'rudder':
+      return toRadians(c, -cockpit.pedals * c.commandSign);
+    case 'trim_tab':
+      // the tab trails opposite to the elevator bias it holds
+      return toRadians(c, cockpit.trim * c.commandSign);
+    case 'flap': {
+      const notch = airframe.data.flaps?.notchesDeg[cockpit.flapNotch] ?? 0;
+      return clamp(notch * DEG, c.minRad, c.maxRad);
+    }
+  }
+}
+
+function createLinkage(airframe: Airframe, kind: ControlKind): Subsystem<LinkageState> {
+  const controls = airframe.controls.filter((c) => c.kind === kind);
+  const rateDegS =
+    kind === 'flap'
+      ? (airframe.data.linkages?.flapRateDegS ?? DEFAULT_FLAP_RATE_DEG_S)
+      : (airframe.data.linkages?.stickRateDegS ?? DEFAULT_STICK_RATE_DEG_S);
+  const rate = rateDegS * DEG;
+  return {
+    id: `linkage_${kind}`,
+    init: () => ({
+      deflectionsRad: Object.fromEntries(controls.map((c) => [c.node, c.restRad])),
+    }),
+    update: (state, ctx, dt) => ({
+      deflectionsRad: Object.fromEntries(
+        controls.map((c) => {
+          const now = state.deflectionsRad[c.node] ?? c.restRad;
+          const step = clamp(targetRad(c, ctx.cockpit, airframe) - now, -rate * dt, rate * dt);
+          return [c.node, now + step];
+        }),
+      ),
+    }),
+    steady: (_state, ctx) => ({
+      deflectionsRad: Object.fromEntries(
+        controls.map((c) => [c.node, targetRad(c, ctx.cockpit, airframe)]),
+      ),
+    }),
+    outputs: (state) =>
+      Object.fromEntries(
+        Object.entries(state.deflectionsRad).map(([node, rad]) => [`deflection:${node}`, rad]),
+      ),
+  };
+}
+
+/** One linkage per control kind present on the aircraft, in a fixed kind order. */
+export function createLinkages(airframe: Airframe): Subsystem<LinkageState>[] {
+  return KINDS.filter((k) => airframe.controls.some((c) => c.kind === k)).map((k) =>
+    createLinkage(airframe, k),
+  );
+}

@@ -1,0 +1,104 @@
+import type { InputReader } from '@usf/core';
+import { describe, expect, it } from 'vitest';
+import { INPUT_MAP } from '../input-map.js';
+import { applyFilters, type CommandFilter, readCommands } from './commands.js';
+
+function reader(
+  axes: Readonly<Record<string, number>>,
+  down: readonly string[] = [],
+  pressed: readonly string[] = [],
+): InputReader {
+  return {
+    isDown: (a) => down.includes(a),
+    pressed: (a) => pressed.includes(a),
+    released: () => false,
+    axis: (a) => axes[a] ?? 0,
+  };
+}
+
+describe('readCommands', () => {
+  it('no input: everything zero or false', () => {
+    const c = readCommands(reader({}));
+    expect(c).toEqual({
+      pitch: 0,
+      roll: 0,
+      yaw: 0,
+      throttle: 0,
+      throttleAbsolute: false,
+      rpm: 0,
+      engineStart: false,
+      engineStop: false,
+      magnetosToggle: false,
+      flaps: 0,
+      trim: 0,
+      brakes: 0,
+      gearToggle: false,
+      reset: false,
+    });
+  });
+
+  it('maps axes and buttons', () => {
+    const c = readCommands(
+      reader(
+        { pitch: 0.5, roll: -1, yaw: 0.25, throttle: 1, rpm: -1, trim: 1 },
+        ['engineStart', 'brakes'],
+        ['engineStop', 'magnetos', 'flapsDown', 'gear', 'reset'],
+      ),
+    );
+    expect(c).toMatchObject({
+      pitch: 0.5,
+      roll: -1,
+      yaw: 0.25,
+      throttle: 1,
+      rpm: -1,
+      trim: 1,
+      engineStart: true,
+      brakes: 1,
+      engineStop: true,
+      magnetosToggle: true,
+      flaps: 1,
+      gearToggle: true,
+      reset: true,
+    });
+    expect(readCommands(reader({}, [], ['flapsUp'])).flaps).toBe(-1);
+  });
+
+  it('clamps axes to [−1, 1]', () => {
+    expect(readCommands(reader({ pitch: 3 })).pitch).toBe(1);
+  });
+});
+
+describe('applyFilters', () => {
+  it('runs filters in order', () => {
+    const half: CommandFilter = (c) => ({ ...c, roll: c.roll / 2 });
+    const plus: CommandFilter = (c) => ({ ...c, roll: c.roll + 0.1 });
+    const c = readCommands(reader({ roll: 1 }));
+    expect(applyFilters(c, [half, plus], { status: { mode: 'flying' } }).roll).toBeCloseTo(0.6, 12);
+  });
+});
+
+describe('INPUT_MAP', () => {
+  it('binds no control to two actions', () => {
+    const seen = new Map<string, string>();
+    for (const [action, config] of Object.entries(INPUT_MAP.actions)) {
+      for (const b of config.bindings) {
+        const controls = 'control' in b ? [b.control] : [b.negative, b.positive];
+        for (const control of controls) {
+          expect(seen.get(control), `${control} in ${action}`).toBeUndefined();
+          seen.set(control, action);
+        }
+      }
+    }
+  });
+
+  it('has the flight actions and no placeholder movement', () => {
+    for (const a of ['pitch', 'roll', 'yaw', 'throttle', 'rpm', 'engineStart', 'engineStop']) {
+      expect(INPUT_MAP.actions[a]).toBeDefined();
+    }
+    for (const a of ['magnetos', 'flapsUp', 'flapsDown', 'trim', 'brakes', 'gear', 'reset']) {
+      expect(INPUT_MAP.actions[a]).toBeDefined();
+    }
+    expect(INPUT_MAP.actions.moveX).toBeUndefined();
+    expect(INPUT_MAP.actions.reset?.bindings).toEqual([{ control: 'keyboard/KeyR' }]);
+  });
+});

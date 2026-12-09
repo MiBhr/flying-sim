@@ -4,6 +4,8 @@
 export const AIRCRAFT = [
   { id: 'fokker_ev_stec', label: 'Fokker E.V' },
   { id: 'albatros_b2', label: 'Albatros B.IIa "Ada"' },
+  { id: 'fokker_d7', label: 'Fokker D.VII 22.04' },
+  { id: 'bristol_f2b', label: 'Bristol F.2B Fighter' },
   { id: 'pzl_los', label: 'PZL.37B Łoś' },
 ] as const;
 

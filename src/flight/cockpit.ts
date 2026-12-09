@@ -1,0 +1,97 @@
+// Layer 2 (spec §5.2, §7.7): the positions of the cockpit controls, moved by the commands at the
+// rates a hand moves them. An input the aircraft has no device for does nothing.
+
+import type { Airframe } from './airframe.js';
+import type { PilotCommands } from './commands.js';
+
+export interface CockpitControls {
+  /** [−1, 1], signs of `PilotCommands`. */
+  readonly stick: { readonly pitch: number; readonly roll: number };
+  readonly pedals: number;
+  /** Per engine, [0, 1]. */
+  readonly throttle: readonly number[];
+  /** Per engine, [0, 1]; 1 = highest rpm. Moves only on constant-speed propellers. */
+  readonly rpmLever: readonly number[];
+  readonly magnetos: readonly boolean[];
+  readonly starter: readonly boolean[];
+  /** Index into the flight data's flap notches; 0 without flaps. */
+  readonly flapNotch: number;
+  /** [−1, 1]; +1 nose up. Stays 0 without a trim device. */
+  readonly trim: number;
+  readonly brakes: number;
+  /** Set on a ground start; released by the first brake command. Holds `brakes` at 1. */
+  readonly parkingBrake: boolean;
+  readonly gearLever: 'up' | 'down';
+}
+
+const DEFAULT_THROTTLE_RATE_PER_S = 0.5;
+const RPM_LEVER_RATE_PER_S = 0.5;
+const TRIM_RATE_PER_S = 0.25;
+/**
+ * The feet move the pedals at most this fast, per second: a short key press gives a small
+ * deflection, and on the ground the rudder in the slipstream can be dosed (assumed).
+ */
+const PEDAL_RATE_PER_S = 1.5;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function hasTrim(airframe: Airframe): boolean {
+  return airframe.controls.some((c) => c.kind === 'trim_tab');
+}
+
+export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): CockpitControls {
+  const n = airframe.data.engines.length;
+  const air = start === 'air';
+  return {
+    stick: { pitch: 0, roll: 0 },
+    pedals: 0,
+    throttle: new Array<number>(n).fill(0),
+    rpmLever: new Array<number>(n).fill(1),
+    magnetos: new Array<boolean>(n).fill(air),
+    starter: new Array<boolean>(n).fill(false),
+    flapNotch: 0,
+    trim: 0,
+    brakes: !air && airframe.data.gear.brakes ? 1 : 0,
+    parkingBrake: !air && airframe.data.gear.brakes,
+    gearLever: air && airframe.fsim.gear.retractable ? 'up' : 'down',
+  };
+}
+
+export function updateCockpit(
+  c: CockpitControls,
+  cmd: PilotCommands,
+  airframe: Airframe,
+  dt: number,
+): CockpitControls {
+  const data = airframe.data;
+  const throttleRate = data.linkages?.throttleRatePerS ?? DEFAULT_THROTTLE_RATE_PER_S;
+  const notches = data.flaps?.notchesDeg.length ?? 1;
+  const toggleMagnetos = cmd.magnetosToggle;
+  const parkingBrake = c.parkingBrake && cmd.brakes === 0;
+  return {
+    stick: { pitch: cmd.pitch, roll: cmd.roll },
+    pedals: c.pedals + clamp(cmd.yaw - c.pedals, -PEDAL_RATE_PER_S * dt, PEDAL_RATE_PER_S * dt),
+    throttle: c.throttle.map((t) =>
+      clamp(cmd.throttleAbsolute ? cmd.throttle : t + cmd.throttle * throttleRate * dt, 0, 1),
+    ),
+    rpmLever: c.rpmLever.map((r, i) =>
+      data.engines[i]?.prop.pitch === 'constant_speed'
+        ? clamp(r + cmd.rpm * RPM_LEVER_RATE_PER_S * dt, 0, 1)
+        : r,
+    ),
+    magnetos: c.magnetos.map((m) => !cmd.engineStop && (toggleMagnetos ? !m : m)),
+    starter: c.starter.map(() => cmd.engineStart),
+    flapNotch: clamp(c.flapNotch + cmd.flaps, 0, notches - 1),
+    trim: hasTrim(airframe) ? clamp(c.trim + cmd.trim * TRIM_RATE_PER_S * dt, -1, 1) : 0,
+    brakes: !data.gear.brakes ? 0 : parkingBrake ? 1 : clamp(cmd.brakes, 0, 1),
+    parkingBrake,
+    gearLever:
+      cmd.gearToggle && airframe.fsim.gear.retractable
+        ? c.gearLever === 'up'
+          ? 'down'
+          : 'up'
+        : c.gearLever,
+  };
+}

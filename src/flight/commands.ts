@@ -1,0 +1,69 @@
+// Layer 1 (spec §5.2, §7.7): what the pilot asks for in this step, read from the input actions.
+// Command filters (assists, autopilot) sit between this layer and the cockpit.
+
+import type { InputReader } from '@usf/core';
+import type { FlightStatus } from './state.js';
+
+export interface PilotCommands {
+  /** [−1, 1]; +1 nose up. */
+  readonly pitch: number;
+  /** [−1, 1]; +1 right wing down. */
+  readonly roll: number;
+  /** [−1, 1]; +1 nose right. */
+  readonly yaw: number;
+  /** Lever rate −1 … +1, or the lever position [0, 1] when `throttleAbsolute`. */
+  readonly throttle: number;
+  readonly throttleAbsolute: boolean;
+  /** RPM lever rate −1 … +1 (constant-speed propellers). */
+  readonly rpm: number;
+  /** Held: the starters turn. */
+  readonly engineStart: boolean;
+  readonly engineStop: boolean;
+  readonly magnetosToggle: boolean;
+  /** One notch up (−1) or down (+1) on this step. */
+  readonly flaps: -1 | 0 | 1;
+  /** Trim rate −1 … +1; +1 nose up. */
+  readonly trim: number;
+  /** [0, 1]. */
+  readonly brakes: number;
+  readonly gearToggle: boolean;
+  readonly reset: boolean;
+}
+
+export type CommandFilter = (
+  commands: PilotCommands,
+  ctx: { readonly status: FlightStatus },
+) => PilotCommands;
+
+function axis(input: InputReader, action: string): number {
+  return Math.min(1, Math.max(-1, input.axis(action)));
+}
+
+export function readCommands(input: InputReader): PilotCommands {
+  const flapsDown = input.pressed('flapsDown');
+  const flapsUp = input.pressed('flapsUp');
+  return {
+    pitch: axis(input, 'pitch'),
+    roll: axis(input, 'roll'),
+    yaw: axis(input, 'yaw'),
+    throttle: axis(input, 'throttle'),
+    throttleAbsolute: false,
+    rpm: axis(input, 'rpm'),
+    engineStart: input.isDown('engineStart'),
+    engineStop: input.pressed('engineStop'),
+    magnetosToggle: input.pressed('magnetos'),
+    flaps: flapsDown === flapsUp ? 0 : flapsDown ? 1 : -1,
+    trim: axis(input, 'trim'),
+    brakes: input.isDown('brakes') ? 1 : 0,
+    gearToggle: input.pressed('gear'),
+    reset: input.pressed('reset'),
+  };
+}
+
+export function applyFilters(
+  commands: PilotCommands,
+  filters: readonly CommandFilter[],
+  ctx: { readonly status: FlightStatus },
+): PilotCommands {
+  return filters.reduce((c, filter) => filter(c, ctx), commands);
+}

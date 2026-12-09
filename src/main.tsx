@@ -16,11 +16,13 @@ import {
 // Experimental in USF 0.6.0: outside the render contracts, may change in any release.
 import { VolumetricCloudsProto } from '@usf/render/experimental';
 import { Fog, Moon, SkyDome, StarField, SunLight } from '@usf/render/sky';
+import type { System } from '@usf/runtime';
 import { createAnimationFrameDriver, createSimulationLoop } from '@usf/runtime';
-import { UsfProvider } from '@usf/ui';
-import { createWorld } from '@usf/world';
-import { type ReactNode, StrictMode } from 'react';
+import { UsfProvider, useFrameCallback, useWorld } from '@usf/ui';
+import { createWorld, type Entity } from '@usf/world';
+import { type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { FLIGHT_DATA } from './aircraft/flight-data.js';
 import {
   AIRCRAFT,
   type AircraftId,
@@ -30,18 +32,17 @@ import {
 import { cameraFloor, keepAboveGround } from './camera-floor.js';
 import { CAMERA_FAR, CAMERA_FOV, CameraLens } from './camera-lens.js';
 import { type CockpitCamera, createCockpitCamera } from './cockpit-camera.js';
+import { buildAirframe } from './flight/build.js';
+import { flatGround } from './flight/ground.js';
+import { fetchAircraftFiles } from './flight/load.js';
+import { AircraftState, type FlightStatus } from './flight/state.js';
+import { airStart, createFlightSystem, createStatusSystem, groundStart } from './flight/system.js';
+import { EnginePanel } from './hud/engine-panel.js';
 import { INPUT_MAP } from './input-map.js';
 import { createCraftOrbitCamera } from './orbit-camera.js';
 import { createPointFollowCamera, type PointFollowCamera } from './point-follow-camera.js';
 import { assetsFor, createRenderers } from './renderers.js';
-import {
-  CRAFT_START,
-  createCraftControlSystem,
-  createScene,
-  GRAVITY,
-  GROUND_LEVEL,
-  type Scene,
-} from './scene.js';
+import { CRAFT_START, createScene, GRAVITY, GROUND_LEVEL, type Scene } from './scene.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
@@ -55,9 +56,41 @@ const CLOUD_SETTINGS = {
   farSoftness: 0.85,
 };
 
+// The flight model: aircraft with flight data fly (airborne start, or ?start=ground on the
+// wheels); the others are shown at the start point so their model can still be viewed.
+const ground = flatGround(GROUND_LEVEL);
+const flightData = FLIGHT_DATA[aircraft];
+const airframe =
+  flightData === undefined
+    ? undefined
+    : buildAirframe(await fetchAircraftFiles(aircraft), flightData);
+const startKind =
+  new URLSearchParams(window.location.search).get('start') === 'ground' ? 'ground' : 'air';
+const start =
+  airframe === undefined
+    ? undefined
+    : startKind === 'ground'
+      ? groundStart(airframe, ground)
+      : airStart(airframe, ground);
+
 const world = createWorld();
-const scene = createScene(world);
+const scene = createScene(
+  world,
+  airframe === undefined || start === undefined ? undefined : { airframe, start },
+);
 const input = createInput({ map: INPUT_MAP });
+
+function flightSystems(): System[] {
+  if (airframe === undefined || start === undefined) {
+    return [];
+  }
+  const flight = createFlightSystem({ entity: scene.craft, airframe, ground, start });
+  return [
+    flight,
+    createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),
+    createStatusSystem({ entity: scene.craft, airframe, flight }),
+  ];
+}
 const loop = createSimulationLoop({
   world,
   input,
@@ -82,8 +115,7 @@ const loop = createSimulationLoop({
         },
       ],
     }),
-    createCraftControlSystem(scene),
-    createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),
+    ...flightSystems(),
   ],
   driver: createAnimationFrameDriver(),
 });
@@ -193,6 +225,33 @@ function AircraftPicker({ current }: { readonly current: AircraftId }): ReactNod
   );
 }
 
+function statusText(status: FlightStatus | undefined): string {
+  if (status === undefined) {
+    return `no flight data for ${aircraft} yet`;
+  }
+  switch (status.mode) {
+    case 'on_ground':
+      return 'on ground';
+    case 'flying':
+      return 'flying';
+    case 'crashed':
+      return `CRASHED — ${(status.reason ?? 'unknown').replaceAll('_', ' ')} (R to reset)`;
+  }
+}
+
+/** One line: on ground / flying / crashed (with the reason), updated when it changes. */
+function StatusLine({ craft }: { readonly craft: Entity }): ReactNode {
+  const world = useWorld();
+  const [text, setText] = useState(() => statusText(world.get(craft, AircraftState)?.status));
+  useFrameCallback(() => {
+    const next = statusText(world.get(craft, AircraftState)?.status);
+    if (next !== text) {
+      setText(next);
+    }
+  });
+  return <p className="flight-status">{text}</p>;
+}
+
 const container = document.getElementById('root');
 if (container === null) {
   throw new Error('flying-sim: #root element missing');
@@ -200,16 +259,19 @@ if (container === null) {
 createRoot(container).render(
   <StrictMode>
     <UsfProvider loop={loop} world={world}>
-      <SimulationView renderers={renderers} camera={cameras} assets={ASSETS}>
+      <SimulationView renderers={renderers} camera={cameras} assets={ASSETS} shadows>
         <CameraLens fov={CAMERA_FOV} far={CAMERA_FAR} />
         <SkyDome />
-        <SunLight />
+        {/* the Sun's shadow box follows the aircraft (USF ADR 0017) */}
+        <SunLight shadow={{ focus: scene.craft }} />
         <Moon />
         <StarField catalog={BRIGHT_STARS} />
         <VolumetricCloudsProto settings={CLOUD_SETTINGS} />
         <Fog />
       </SimulationView>
       <AircraftPicker current={aircraft} />
+      <StatusLine craft={scene.craft} />
+      {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}
       <p className="credits">{BRIGHT_STARS.licence}</p>
     </UsfProvider>
   </StrictMode>,

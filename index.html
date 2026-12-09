@@ -27,6 +27,61 @@
         border-radius: 4px;
         background: rgba(31, 33, 36, 0.7);
       }
+      .flight-status {
+        position: fixed;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        margin: 0;
+        padding: 4px 10px;
+        font: 13px system-ui, sans-serif;
+        color: #fff;
+        background: rgba(0, 0, 0, 0.45);
+        border-radius: 4px;
+        pointer-events: none;
+      }
+      .engine-panel {
+        position: absolute;
+        top: 48px;
+        left: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        pointer-events: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .engine-panel table {
+        min-width: 170px;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: rgba(31, 33, 36, 0.7);
+        border-collapse: separate;
+      }
+      .engine-panel caption {
+        text-align: left;
+        font-weight: 600;
+        padding: 4px 8px 0;
+        background: rgba(31, 33, 36, 0.7);
+        border-radius: 4px 4px 0 0;
+      }
+      .engine-panel th {
+        text-align: left;
+        font-weight: normal;
+        opacity: 0.75;
+        padding-right: 12px;
+      }
+      .engine-panel td {
+        text-align: right;
+      }
+      .engine-mode-off {
+        color: #f28b82;
+      }
+      .engine-mode-cranking {
+        color: #fdd663;
+      }
+      .engine-mode-running {
+        color: #81c995;
+      }
       .aircraft-picker select {
         font: inherit;
       }

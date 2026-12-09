@@ -1,8 +1,9 @@
 // Renderer component of the albatros_b2 aircraft (one renderer per aircraft).
 
 import type { Vec3 } from '@usf/core';
-import { type RendererComponent, type RendererProps, useModel } from '@usf/render';
+import { type RendererComponent, type RendererProps, setShadowFlags, useModel } from '@usf/render';
 import { type ReactNode, useLayoutEffect, useMemo } from 'react';
+import { useAircraftAnimation } from '../use-animation.js';
 import { AIRCRAFT_ID, bindNodes, MODEL_URL, parseFsim } from './model.js';
 import { pointInModel, showLod } from './view.js';
 
@@ -24,12 +25,14 @@ export interface AlbatrosRendererOptions {
 export function createAlbatrosRenderer(options: AlbatrosRendererOptions = {}): RendererComponent {
   const { onFollowCameraPoint, onCockpitPoints } = options;
   // biome-ignore lint/correctness/noComponentHookFactories: called once at startup to build the renderer registry, never during render, so the component identity is stable.
-  return function AlbatrosRenderer(_props: RendererProps): ReactNode {
+  return function AlbatrosRenderer({ entity }: RendererProps): ReactNode {
     const model = useModel(MODEL_ASSET_ID);
+    useAircraftAnimation(model, entity);
     const points = useMemo(() => {
       parseFsim(model.extras('Aircraft'));
       const nodes = bindNodes(model.node);
       showLod(model.scene, 0);
+      setShadowFlags(model.scene, { cast: true });
       return {
         chase: pointInModel(model.scene, nodes.Pt_Cam_Chase, 'Pt_Cam_Chase'),
         eye: pointInModel(model.scene, nodes.Pt_Eye, 'Pt_Eye'),

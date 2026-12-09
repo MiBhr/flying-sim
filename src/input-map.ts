@@ -1,30 +1,63 @@
 import type { InputMap } from '@usf/input';
 
-/** Starter controls of the craft placeholder and the cameras. */
+/** Flight controls (spec §7.7) and the cameras. No control is bound to two actions. */
 export const INPUT_MAP: InputMap = {
   version: 1,
   actions: {
-    // +1 = east (+X)
-    moveX: {
-      type: 'axis',
-      bindings: [
-        { negative: 'keyboard/KeyA', positive: 'keyboard/KeyD' },
-        { control: 'gamepad0/axis0', deadzone: 0.15 },
-      ],
-    },
-    // +1 = south (+Z); W = north (−Z)
-    moveZ: {
+    // stick: S / W pitch (+1 nose up: stick back), D / A roll (+1 right wing down)
+    pitch: {
       type: 'axis',
       bindings: [
         { negative: 'keyboard/KeyW', positive: 'keyboard/KeyS' },
-        { control: 'gamepad0/axis1', deadzone: 0.15 },
+        { control: 'gamepad0/axis1', deadzone: 0.1 },
       ],
     },
-    // +1 = up (+Y)
-    moveY: {
+    roll: {
       type: 'axis',
-      bindings: [{ negative: 'keyboard/KeyF', positive: 'keyboard/KeyR' }],
+      bindings: [
+        { negative: 'keyboard/KeyA', positive: 'keyboard/KeyD' },
+        { control: 'gamepad0/axis0', deadzone: 0.1 },
+      ],
     },
+    // pedals: E / Q (+1 nose right)
+    yaw: {
+      type: 'axis',
+      bindings: [
+        { negative: 'keyboard/KeyQ', positive: 'keyboard/KeyE' },
+        { control: 'gamepad0/axis2', deadzone: 0.15 },
+      ],
+    },
+    // throttle lever: ArrowUp / ArrowDown move it (rate); right stick up on the gamepad
+    throttle: {
+      type: 'axis',
+      bindings: [
+        { negative: 'keyboard/ArrowDown', positive: 'keyboard/ArrowUp' },
+        { control: 'gamepad0/axis3', deadzone: 0.15, invert: true },
+      ],
+    },
+    // rpm lever (constant-speed propellers): ArrowRight / ArrowLeft
+    rpm: {
+      type: 'axis',
+      bindings: [{ negative: 'keyboard/ArrowLeft', positive: 'keyboard/ArrowRight' }],
+    },
+    // hold N to crank the engines; O stops them; M toggles the magnetos
+    engineStart: { type: 'button', bindings: [{ control: 'keyboard/KeyN' }] },
+    engineStop: { type: 'button', bindings: [{ control: 'keyboard/KeyO' }] },
+    magnetos: { type: 'button', bindings: [{ control: 'keyboard/KeyM' }] },
+    // flaps one notch: X down, Z up
+    flapsDown: { type: 'button', bindings: [{ control: 'keyboard/KeyX' }] },
+    flapsUp: { type: 'button', bindings: [{ control: 'keyboard/KeyZ' }] },
+    // trim (aircraft with a trim device): . nose up, , nose down
+    trim: {
+      type: 'axis',
+      bindings: [{ negative: 'keyboard/Comma', positive: 'keyboard/Period' }],
+    },
+    brakes: {
+      type: 'button',
+      bindings: [{ control: 'keyboard/KeyB' }, { control: 'gamepad0/button6' }],
+    },
+    gear: { type: 'button', bindings: [{ control: 'keyboard/KeyG' }] },
+    reset: { type: 'button', bindings: [{ control: 'keyboard/KeyR' }] },
     cameraNext: { type: 'button', bindings: [{ control: 'keyboard/KeyC' }] },
     // free and cockpit camera look: L / J (yaw), I / K (pitch); mouse drag with the primary button
     lookX: { type: 'axis', bindings: [{ negative: 'keyboard/KeyJ', positive: 'keyboard/KeyL' }] },

@@ -1,0 +1,150 @@
+// Aerodynamics of one lifting strip (spec §6.1): a section curve over all angles of attack and
+// the force of the strip from its local airflow. Pure functions, body frame.
+
+import { VEC3_ZERO, type Vec3 } from '@usf/core';
+import type { Strip } from '../airframe.js';
+import { vec3Dot } from '../math.js';
+
+export interface SectionParams {
+  readonly liftSlope: number;
+  readonly alpha0Rad: number;
+  readonly clMax: number;
+  readonly cd0: number;
+  readonly stallWidthRad: number;
+  readonly oswald: number;
+  readonly aspectRatio: number;
+}
+
+/** Sharpness of the attached-flow saturation (x / (1 + |x|^n)^(1/n)): near-linear until close to clMax. */
+const SATURATION_N = 12;
+
+/** Wraps an angle to (−π, π]. */
+function wrap(a: number): number {
+  const w = Math.atan2(Math.sin(a), Math.cos(a));
+  return w === -Math.PI ? Math.PI : w;
+}
+
+/**
+ * Section lift and drag for any angle of attack (relative to the chord). Attached flow: lift
+ * linear with slope `liftSlope` from `alpha0Rad`, saturating smoothly at `clMax`, profile drag
+ * `cd0` plus induced drag `cl²/(πeA)`. Beyond the stall angle `clMax / liftSlope` (from α0) a
+ * logistic blend centred 1.5·`stallWidthRad` past it hands over to the flat plate
+ * (`cl = 2 sin α cos α`, `cd = cd0 + 2 sin²α`), which covers spins, tail slides and reversed flow.
+ */
+export function sectionCoefficients(
+  alphaRad: number,
+  p: SectionParams,
+): { cl: number; cd: number } {
+  const alpha = wrap(alphaRad);
+  const rel = wrap(alpha - p.alpha0Rad);
+  const x = (p.liftSlope * rel) / p.clMax;
+  const clAttached = (p.clMax * x) / (1 + Math.abs(x) ** SATURATION_N) ** (1 / SATURATION_N);
+  const cdAttached = p.cd0 + (clAttached * clAttached) / (Math.PI * p.oswald * p.aspectRatio);
+  const stall = p.clMax / p.liftSlope + 1.5 * p.stallWidthRad;
+  const scale = p.stallWidthRad / 4;
+  const attached = 1 / (1 + Math.exp((Math.abs(rel) - stall) / scale));
+  const clPlate = 2 * Math.sin(alpha) * Math.cos(alpha);
+  const cdPlate = p.cd0 + 2 * Math.sin(alpha) ** 2;
+  return {
+    cl: attached * clAttached + (1 - attached) * clPlate,
+    cd: attached * cdAttached + (1 - attached) * cdPlate,
+  };
+}
+
+/** Angle of attack of `strip` in its local airflow `vLocal` (spanwise flow ignored). */
+export function stripAlpha(strip: Strip, vLocal: Vec3): number {
+  return Math.atan2(-vec3Dot(vLocal, strip.normal), vec3Dot(vLocal, strip.chordDir));
+}
+
+/**
+ * Section pitching moment of `strip` (body frame torque): `cm_ac · q · S · c` about the strip's
+ * span, nose down for negative `cm_ac`, faded with cos²α so that it vanishes in reversed or
+ * broadside flow (assumed; flap-induced Δcm not modelled).
+ */
+export function stripMoment(strip: Strip, vLocal: Vec3, rho: number): Vec3 {
+  const cm = strip.airfoil.cmAc;
+  if (cm === 0) {
+    return VEC3_ZERO;
+  }
+  const vc = vec3Dot(vLocal, strip.chordDir);
+  const vn = vec3Dot(vLocal, strip.normal);
+  const speed2 = vc * vc + vn * vn;
+  if (speed2 < 1e-12) {
+    return VEC3_ZERO;
+  }
+  const fade = vc > 0 ? (vc * vc) / speed2 : 0;
+  const m = -cm * 0.5 * rho * speed2 * strip.areaM2 * strip.chordM * fade;
+  // nose-down rotation axis: normal × chord
+  const n = strip.normal;
+  const c = strip.chordDir;
+  return {
+    x: m * (n.y * c.z - n.z * c.y),
+    y: m * (n.z * c.x - n.x * c.z),
+    z: m * (n.x * c.y - n.y * c.x),
+  };
+}
+
+/**
+ * Force on `strip` (body frame, at `strip.point`) moving with `vLocal` (its velocity relative to
+ * the air, body frame, rotation and induced flows included). `deflections` maps control nodes to
+ * radians (positive = more lift along the strip normal); `slatOpen` in [0, 1].
+ */
+export function stripForce(
+  strip: Strip,
+  vLocal: Vec3,
+  rho: number,
+  deflections: ReadonlyMap<string, number>,
+  slatOpen: number,
+): Vec3 {
+  // airflow in the strip plane: the spanwise component makes no lift (simple sweep theory)
+  const span = vec3Dot(vLocal, strip.spanDir);
+  const v = {
+    x: vLocal.x - span * strip.spanDir.x,
+    y: vLocal.y - span * strip.spanDir.y,
+    z: vLocal.z - span * strip.spanDir.z,
+  };
+  const vc = vec3Dot(v, strip.chordDir);
+  const vn = vec3Dot(v, strip.normal);
+  const speed2 = vc * vc + vn * vn;
+  if (speed2 < 1e-12) {
+    return VEC3_ZERO;
+  }
+  const alpha = Math.atan2(-vn, vc);
+  let alpha0 = strip.airfoil.alpha0Rad;
+  let clMax = strip.airfoil.clMax + slatOpen * strip.slatClMaxIncrement;
+  let cdExtra = 0;
+  for (const c of strip.controls) {
+    const delta = deflections.get(c.control) ?? 0;
+    if (delta !== 0) {
+      alpha0 -= c.tau * delta * c.fraction;
+      clMax += c.clMaxPerRad * Math.abs(delta) * c.fraction;
+      // deflected surface acts partly as a flat plate (assumed: 1.2·cf·sin²δ)
+      cdExtra += 1.2 * c.chordRatio * Math.sin(delta) ** 2 * c.fraction;
+    }
+  }
+  const { cl, cd } = sectionCoefficients(alpha, {
+    liftSlope: strip.liftSlope,
+    alpha0Rad: alpha0,
+    clMax,
+    cd0: strip.airfoil.cd0,
+    stallWidthRad: strip.airfoil.stallWidthRad,
+    oswald: strip.oswald,
+    aspectRatio: strip.aspectRatio,
+  });
+  const qa = 0.5 * rho * speed2 * strip.areaM2;
+  const speed = Math.sqrt(speed2);
+  const cosA = vc / speed;
+  const sinA = -vn / speed;
+  // lift ⟂ wind in the strip plane, towards the normal side; drag along the wind (−v)
+  const lift = {
+    x: strip.normal.x * cosA + strip.chordDir.x * sinA,
+    y: strip.normal.y * cosA + strip.chordDir.y * sinA,
+    z: strip.normal.z * cosA + strip.chordDir.z * sinA,
+  };
+  const dragCoeff = (cd + cdExtra) / speed;
+  return {
+    x: qa * (cl * lift.x - dragCoeff * v.x),
+    y: qa * (cl * lift.y - dragCoeff * v.y),
+    z: qa * (cl * lift.z - dragCoeff * v.z),
+  };
+}

@@ -1,0 +1,133 @@
+// The immutable description of one aircraft that the flight model runs on, built once at load
+// by `buildAirframe` (spec §5.3). SI units and radians; points in the model frame.
+
+import type { Vec3 } from '@usf/core';
+import type { AircraftFlightData, EngineData } from './aircraft-data.js';
+import type {
+  ControlKind,
+  FsimControl,
+  FsimEngine,
+  FsimGearLeg,
+  FsimPhysics,
+  SurfaceKind,
+} from './fsim.js';
+import type { Mat3 } from './math.js';
+
+export interface AirfoilParams {
+  readonly alpha0Rad: number;
+  readonly clMax: number;
+  readonly cd0: number;
+  readonly stallWidthRad: number;
+  readonly cmAc: number;
+}
+
+export interface StripControl {
+  /** fsim control node, e.g. `Aileron_R`. */
+  readonly control: string;
+  readonly kind: ControlKind;
+  /** Flap effectiveness: change of zero-lift angle per radian of deflection. */
+  readonly tau: number;
+  /** Share of the strip's span covered by the control, (0, 1]. */
+  readonly fraction: number;
+  readonly chordRatio: number;
+  /** Increase of the section clMax per radian of deflection (flaps; 0 for other controls). */
+  readonly clMaxPerRad: number;
+}
+
+export interface Strip {
+  readonly surface: string;
+  readonly kind: SurfaceKind;
+  /** −1 left, +1 right, 0 centre (a single central fin). */
+  readonly side: -1 | 0 | 1;
+  /** Quarter-chord point, model frame. */
+  readonly point: Vec3;
+  /** Unit chord line pointing forward (towards the leading edge), incidence included. */
+  readonly chordDir: Vec3;
+  /** Unit normal: the direction of positive lift. */
+  readonly normal: Vec3;
+  /** Unit outboard direction (dihedral included, sweep excluded). */
+  readonly spanDir: Vec3;
+  readonly areaM2: number;
+  readonly chordM: number;
+  /** 3-D lift slope per radian. */
+  readonly liftSlope: number;
+  readonly oswald: number;
+  readonly aspectRatio: number;
+  readonly airfoil: AirfoilParams;
+  readonly controls: readonly StripControl[];
+  readonly slatted: boolean;
+  /** clMax increase with the slat fully open (0 when not slatted). */
+  readonly slatClMaxIncrement: number;
+  /** The other panel of a biplane cell on the same side. */
+  readonly biplanePartner?: string;
+}
+
+export interface BodyElement {
+  readonly name: string;
+  readonly point: Vec3;
+  readonly cdAM2: number;
+  readonly sideCdAM2: number;
+  /** Scaled by the gear extension. */
+  readonly gearTag: boolean;
+}
+
+export interface EngineElement {
+  readonly index: number;
+  readonly fsim: FsimEngine;
+  readonly data: EngineData;
+  readonly thrustPoint: Vec3;
+  /** Unit thrust direction, model frame. */
+  readonly thrustDir: Vec3;
+  /** Unit spin axis; the shaft turns about `fsim.spinSign · spinAxis`. */
+  readonly spinAxis: Vec3;
+  readonly diameterM: number;
+}
+
+export interface GearLegElement {
+  readonly index: number;
+  readonly fsim: FsimGearLeg;
+  readonly contact: Vec3;
+  readonly staticLoadN: number;
+  /** One of the main pair (the others: nose or tail leg). */
+  readonly isMain: boolean;
+  readonly stiffnessNm: number;
+  readonly dampingNsm: number;
+  /**
+   * Largest friction force per m/s of sliding, N·s/m: the low-speed friction gradient that the
+   * explicit 1/60 s step integrates without oscillating (spec §6.7).
+   */
+  readonly frictionDampingNsm: number;
+  readonly brakes: boolean;
+  readonly steering: boolean;
+}
+
+export interface DownwashLink {
+  /** Total wing reference area and aspect ratio. */
+  readonly wingAreaM2: number;
+  readonly wingAspectRatio: number;
+  /** Wing-to-tail distance along the body axis, m (sets the lag `l_t / V`). */
+  readonly tailArmM: number;
+  /** Strength factor k of `ε = k · 2 CL_wing / (π A)`. */
+  readonly factor: number;
+}
+
+export interface Airframe {
+  readonly id: string;
+  readonly massKg: number;
+  readonly inertiaBody: Mat3;
+  readonly strips: readonly Strip[];
+  readonly bodies: readonly BodyElement[];
+  readonly engines: readonly EngineElement[];
+  readonly legs: readonly GearLegElement[];
+  /** Attitude resting on all legs at their static compression, rad (+ nose up). */
+  readonly groundPitchRad: number;
+  /** `COL_Hull` contact points, model frame. */
+  readonly hull: readonly Vec3[];
+  /** The hull lies within the model bounds; hull contact is used only then (spec §6.9). */
+  readonly hullValid: boolean;
+  readonly controls: readonly FsimControl[];
+  readonly downwash: DownwashLink | undefined;
+  readonly nodes: ReadonlyMap<string, Vec3>;
+  readonly data: AircraftFlightData;
+  readonly fsim: FsimPhysics;
+}

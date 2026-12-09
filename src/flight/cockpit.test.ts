@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { FLIGHT_DATA } from '../aircraft/flight-data.js';
+import type { Airframe } from './airframe.js';
+import { buildAirframe } from './build.js';
+import { initialCockpit, updateCockpit } from './cockpit.js';
+import type { PilotCommands } from './commands.js';
+import { parseAircraftFiles } from './load.js';
+import { collidersPath, modelPath, readPublicFile } from './test-files.test-helpers.js';
+
+async function airframeOf(id: 'fokker_d7' | 'pzl_los'): Promise<Airframe> {
+  const files = parseAircraftFiles(
+    await readPublicFile(modelPath(id)),
+    await readPublicFile(collidersPath(id)),
+  );
+  const data = FLIGHT_DATA[id];
+  if (data === undefined) {
+    throw new Error(id);
+  }
+  return buildAirframe(files, data);
+}
+
+const D7 = await airframeOf('fokker_d7');
+const LOS = await airframeOf('pzl_los');
+
+const IDLE: PilotCommands = {
+  pitch: 0,
+  roll: 0,
+  yaw: 0,
+  throttle: 0,
+  throttleAbsolute: false,
+  rpm: 0,
+  engineStart: false,
+  engineStop: false,
+  magnetosToggle: false,
+  flaps: 0,
+  trim: 0,
+  brakes: 0,
+  gearToggle: false,
+  reset: false,
+};
+
+const DT = 1 / 60;
+
+describe('cockpit', () => {
+  it('throttle up held 1 s moves the lever 0.5, clamped to [0, 1]', () => {
+    let c = initialCockpit(D7, 'ground');
+    for (let i = 0; i < 60; i++) {
+      c = updateCockpit(c, { ...IDLE, throttle: 1 }, D7, DT);
+    }
+    expect(c.throttle[0]).toBeCloseTo(0.5, 9);
+    for (let i = 0; i < 120; i++) {
+      c = updateCockpit(c, { ...IDLE, throttle: 1 }, D7, DT);
+    }
+    expect(c.throttle[0]).toBe(1);
+    for (let i = 0; i < 300; i++) {
+      c = updateCockpit(c, { ...IDLE, throttle: -1 }, D7, DT);
+    }
+    expect(c.throttle[0]).toBe(0);
+  });
+
+  it('absolute throttle sets the lever directly', () => {
+    const c = updateCockpit(
+      initialCockpit(D7, 'ground'),
+      { ...IDLE, throttle: 0.3, throttleAbsolute: true },
+      D7,
+      DT,
+    );
+    expect(c.throttle[0]).toBeCloseTo(0.3, 12);
+  });
+
+  it('fokker_d7 has no trim device, fixed gear and no rpm lever', () => {
+    let c = initialCockpit(D7, 'air');
+    c = updateCockpit(c, { ...IDLE, trim: 1, gearToggle: true, rpm: -1 }, D7, DT);
+    expect(c.trim).toBe(0);
+    expect(c.gearLever).toBe('down');
+    expect(c.rpmLever[0]).toBe(1);
+  });
+
+  it('pzl_los: gear toggles, trim moves, flaps step through the notches', () => {
+    let c = initialCockpit(LOS, 'air');
+    expect(c.gearLever).toBe('up');
+    c = updateCockpit(c, { ...IDLE, gearToggle: true, trim: 1 }, LOS, DT);
+    expect(c.gearLever).toBe('down');
+    expect(c.trim).toBeGreaterThan(0);
+    for (let i = 0; i < 10; i++) {
+      c = updateCockpit(c, { ...IDLE, flaps: 1 }, LOS, DT);
+    }
+    expect(c.flapNotch).toBe(3);
+    c = updateCockpit(c, { ...IDLE, flaps: -1 }, LOS, DT);
+    expect(c.flapNotch).toBe(2);
+  });
+
+  it('pzl_los: rpm lever moves on a constant-speed propeller', () => {
+    let c = initialCockpit(LOS, 'air');
+    c = updateCockpit(c, { ...IDLE, rpm: -1 }, LOS, 1);
+    expect(c.rpmLever.every((r) => r < 1)).toBe(true);
+  });
+
+  it('starts: ground = magnetos off, brakes on; air = magnetos on', () => {
+    const g = initialCockpit(LOS, 'ground');
+    expect(g.magnetos).toEqual([false, false]);
+    expect(g.brakes).toBe(1);
+    expect(g.gearLever).toBe('down');
+    expect(initialCockpit(LOS, 'air').magnetos).toEqual([true, true]);
+  });
+
+  it('magnetos toggle flips all, starter follows engineStart', () => {
+    let c = initialCockpit(LOS, 'ground');
+    c = updateCockpit(c, { ...IDLE, magnetosToggle: true, engineStart: true }, LOS, DT);
+    expect(c.magnetos).toEqual([true, true]);
+    expect(c.starter).toEqual([true, true]);
+    c = updateCockpit(c, IDLE, LOS, DT);
+    expect(c.starter).toEqual([false, false]);
+  });
+});
+
+describe('pedals', () => {
+  function hold(yaw: number, seconds: number, start = initialCockpit(D7, 'ground')) {
+    let c = start;
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      c = updateCockpit(c, { ...IDLE, yaw }, D7, DT);
+    }
+    return c;
+  }
+
+  it('move at 1.5 per second: a 0.2 s key press gives 0.3, a held key reaches full in 2/3 s', () => {
+    expect(hold(1, 0.2).pedals).toBeCloseTo(0.3, 6);
+    expect(hold(1, 1).pedals).toBe(1);
+    expect(hold(-1, 0.4).pedals).toBeCloseTo(-0.6, 6);
+  });
+
+  it('return to centre at the same rate when released', () => {
+    const full = hold(1, 1);
+    expect(hold(0, 0.4, full).pedals).toBeCloseTo(0.4, 6);
+    expect(hold(0, 1, full).pedals).toBe(0);
+  });
+});

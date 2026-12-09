@@ -8,7 +8,13 @@ import {
 
 describe('aircraft selection', () => {
   it('offers the Fokker and the Albatros', () => {
-    expect(AIRCRAFT.map((a) => a.id)).toEqual(['fokker_ev_stec', 'albatros_b2', 'pzl_los']);
+    expect(AIRCRAFT.map((a) => a.id)).toEqual([
+      'fokker_ev_stec',
+      'albatros_b2',
+      'fokker_d7',
+      'bristol_f2b',
+      'pzl_los',
+    ]);
   });
 
   it('reads the aircraft from the address, falling back to the default', () => {

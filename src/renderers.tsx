@@ -10,22 +10,28 @@ import {
 import { useWorld } from '@usf/ui';
 import type { ReactNode } from 'react';
 import * as albatros from './aircraft/albatros_b2/renderer.js';
+import * as bristol from './aircraft/bristol_f2b/renderer.js';
+import * as fokkerD7 from './aircraft/fokker_d7/renderer.js';
 import * as fokker from './aircraft/fokker_ev_stec/renderer.js';
 import * as pzlLos from './aircraft/pzl_los/renderer.js';
 import type { AircraftId } from './aircraft-select.js';
 import type { CockpitPoints } from './cockpit-camera.js';
+import { GROUND_RENDER_ORDER, RunwayRenderer } from './runway-renderer.js';
 
 const COLORS: Readonly<Record<string, string>> = {
   ground: '#5f7a4f',
 };
 
-/** A box mesh sized from the entity's `Collider` and coloured by its `Renderable.kind`. */
+/**
+ * A box mesh sized from the entity's `Collider` and coloured by its `Renderable.kind`; it receives
+ * the Sun's shadow (USF ADR 0017). Drawn before the grass strip, which is a decal on it.
+ */
 function BoxRenderer({ entity }: RendererProps): ReactNode {
   const world = useWorld();
   const size = world.get(entity, Collider)?.size ?? { x: 1, y: 1, z: 1 };
   const kind = world.get(entity, Renderable)?.kind ?? '';
   return (
-    <mesh>
+    <mesh receiveShadow renderOrder={GROUND_RENDER_ORDER}>
       <boxGeometry args={[size.x, size.y, size.z]} />
       <meshStandardMaterial color={COLORS[kind] ?? '#9aa0a6'} />
     </mesh>
@@ -56,6 +62,16 @@ const AIRCRAFT_MODULES: Readonly<Record<AircraftId, AircraftModule>> = {
     asset: albatros.MODEL_ASSET,
     create: (hooks) => albatros.createAlbatrosRenderer(hooks),
   },
+  fokker_d7: {
+    assetId: fokkerD7.MODEL_ASSET_ID,
+    asset: fokkerD7.MODEL_ASSET,
+    create: (hooks) => fokkerD7.createFokkerD7Renderer(hooks),
+  },
+  bristol_f2b: {
+    assetId: bristol.MODEL_ASSET_ID,
+    asset: bristol.MODEL_ASSET,
+    create: (hooks) => bristol.createBristolF2BRenderer(hooks),
+  },
   pzl_los: {
     assetId: pzlLos.MODEL_ASSET_ID,
     asset: pzlLos.MODEL_ASSET,
@@ -72,6 +88,7 @@ export function assetsFor(aircraft: AircraftId): AssetManifest {
 export function createRenderers(aircraft: AircraftId, hooks: RendererHooks): RendererRegistry {
   return {
     ground: BoxRenderer,
+    runway: RunwayRenderer,
     craft: AIRCRAFT_MODULES[aircraft].create(hooks),
   };
 }
