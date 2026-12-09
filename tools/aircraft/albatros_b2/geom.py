@@ -238,6 +238,16 @@ def _tip(w, ax):
     return TIP_A * k, TIP_B * k
 
 
+def _tip_thick(w, ax):
+    """Thickness scale in the tip zone: a quarter ellipse closing to zero at the tip bow, so the
+    upper and lower skins meet in a rounded edge (no flat end plate)."""
+    x0 = WINGS[w]["half"] - TIP_T
+    if ax <= x0:
+        return 1.0
+    u = min((ax - x0) / TIP_T, 1.0)
+    return math.sqrt(max(1.0 - u * u, 0.0))
+
+
 def wing_le(w, x):
     return LE_Y - _tip(w, abs(x))[0]
 
@@ -280,7 +290,7 @@ def wing_pt(w, x, c, upper, dz=0.0):
     te = wing_te(w, x)
     chord = le - te
     y = le - c * chord
-    t = AF_T * _yt(c) * chord
+    t = AF_T * _yt(c) * chord * _tip_thick(w, abs(x))
     z = W["z0"] + _camber(c) * chord + (t if upper else -t)
     z += (y - (LE_Y - 0.5 * CHORD)) * _SIN_I
     z += max(abs(x) - W["root_x"], 0.0) * math.tan(math.radians(W["dih"]))
@@ -316,7 +326,7 @@ def _c_hinge(w, x, off):
 
 def _tip_stations(w):
     x0 = WINGS[w]["half"] - TIP_T
-    return [x0 + TIP_T * math.sin(math.radians(a)) for a in (18, 32, 45, 57, 67, 76, 83, 88, 89.6)]
+    return [x0 + TIP_T * math.sin(math.radians(a)) for a in (18, 32, 45, 57, 67, 76, 83, 88, 90)]
 
 
 def wing_paint(w):
@@ -336,14 +346,14 @@ def build_wings():
     ax = stations(AIL_X0 + g, WINGS["Upper"]["half"] - TIP_T, 0.22) + _tip_stations("Upper")
     for x in ax:
         rings.append(_ring("Upper", x, 0.0, _c_hinge("Upper", x, g)))
-    up = paint(mk.loft(rings, None, cap_start=True, cap_end=True), camo)
-    up.smooth_angle = 50.0
+    up = paint(mk.weld(mk.loft(rings, None, cap_start=True)), camo)
+    up.smooth_angle, up.uv_axis = 50.0, 2
     static("Wing_Upper_R", "Exterior", up)
     static("Wing_Upper_L", "Exterior", up.mirrored_x())
     ail_x = [AIL_X0 + g + eps] + ax[1:]
     arings = [_ring("Upper", x, _c_hinge("Upper", x, -g), 1.0) for x in ail_x]
-    ail = paint(mk.loft(arings, None, cap_start=True, cap_end=True), camo)
-    ail.smooth_angle = 50.0
+    ail = paint(mk.weld(mk.loft(arings, None, cap_start=True)), camo)
+    ail.smooth_angle, ail.uv_axis = 50.0, 2
 
     def hinge_pt(x):
         c = _c_hinge("Upper", x, 0.0)
@@ -363,9 +373,9 @@ def build_wings():
     # lower wing (right half)
     lx = [LO_ROOT_X, 0.50, 0.58, 0.64, 0.70, 0.73, 0.755, 0.775, 0.79, 0.797, LO_CUT_X]
     lx += stations(LO_CUT_X, WINGS["Lower"]["half"] - TIP_T, 0.26)[1:] + _tip_stations("Lower")
-    lo = paint(mk.loft([_ring("Lower", x, 0.0, 1.0) for x in lx], None, cap_start=True,
-                       cap_end=True), wing_paint("Lower"))
-    lo.smooth_angle = 50.0
+    lo = paint(mk.weld(mk.loft([_ring("Lower", x, 0.0, 1.0) for x in lx], None, cap_start=True)),
+               wing_paint("Lower"))
+    lo.smooth_angle, lo.uv_axis = 50.0, 2
     static("Wing_Lower_R", "Exterior", lo)
     static("Wing_Lower_L", "Exterior", lo.mirrored_x())
 
@@ -674,6 +684,20 @@ def build_fuselage():
 # ----------------------------------------------------------------------------------------------
 # Tail
 # ----------------------------------------------------------------------------------------------
+def smooth_outline(pts, i0, i1, sub=4):
+    """pts with a Catmull-Rom curve through pts[i0..i1] (sub points per span); the plan points
+    stay on the outline, only the facets between them are rounded."""
+    out = list(pts[:i0])
+    for i in range(i0, i1):
+        p0, p1, p2, p3 = pts[max(i - 1, i0)], pts[i], pts[i + 1], pts[min(i + 2, i1)]
+        for k in range(sub):
+            s = k / sub
+            out.append(tuple(0.5 * (2 * b + (-a + c) * s + (2 * a - 5 * b + 4 * c - d) * s * s
+                                    + (-a + 3 * b - 3 * c + d) * s ** 3)
+                             for a, b, c, d in zip(p0, p1, p2, p3)))
+    return out + list(pts[i1:])
+
+
 def build_tail():
     g = HINGE_GAP
 
@@ -685,15 +709,16 @@ def build_tail():
     st = mk.lens_plate(stab, STAB_T, None, origin=(0, 0, STAB_Z), inset=0.03,
                        flat=lambda a, b: abs(a) < 1e-9)
     paint(st, camo)
-    st.smooth_angle = 20.0
+    st.smooth_angle, st.uv_axis = 50.0, 2
     static("Stab_H_R", "Exterior", st)
     static("Stab_H_L", "Exterior", st.mirrored_x())
     elev = [(0.10, ELEV_HINGE_Y - g), (1.81, ELEV_HINGE_Y - g), (1.85, -7.08), (1.87, -7.18),
             (1.86, -7.28), (1.81, -7.39), (1.72, -7.48), (1.58, -7.54), (1.40, -7.56),
             (0.60, -7.53), (0.35, -7.50), (0.10, ELEV_HINGE_Y - 0.03)]
+    elev = smooth_outline(elev, 1, 10)
     el = mk.lens_plate(elev, STAB_T * 0.85, None, origin=(0, 0, STAB_Z), inset=0.03)
     paint(el, camo)
-    el.smooth_angle = 20.0
+    el.smooth_angle, el.uv_axis = 50.0, 2
     for side, sx in (("R", 1.0), ("L", -1.0)):
         a = (sx * 0.10, ELEV_HINGE_Y, STAB_Z)
         b = (sx * 1.81, ELEV_HINGE_Y, STAB_Z)
@@ -707,14 +732,17 @@ def build_tail():
     fin = [(-5.23, STAB_Z), (RUD_HINGE_Y + g, STAB_Z), (RUD_HINGE_Y + g, 1.17 + TAIL_DZ)]
     fm = mk.lens_plate(fin, 0.034, "Mat_Camo", origin=(0, 0, 0), u=(0, 1, 0), v=(0, 0, 1),
                        inset=0.02)
+    fm.uv_axis = 0
     static("Stab_V", "Exterior", fm)
     H = RUD_HINGE_Y
     rud = [(y, z + TAIL_DZ) for y, z in (
         (H - g, 0.08), (H - g, 1.28), (-7.15, 1.31), (-7.27, 1.32), (-7.45, 1.29), (-7.58, 1.20),
         (-7.65, 1.08), (-7.66, 0.95), (-7.62, 0.55), (-7.57, 0.25), (-7.50, 0.12), (-7.38, 0.05),
         (-7.20, 0.04))]
+    rud = smooth_outline(rud, 1, 12)
     rm = mk.lens_plate(rud, 0.036, "Mat_Camo", origin=(0, 0, 0), u=(0, 1, 0), v=(0, 0, 1),
                        inset=0.025)
+    rm.uv_axis = 0
     pivot("Rudder", "Exterior", (0.0, H, 0.60 + TAIL_DZ), rm,
           hinge_axes=hinge_frame((0.0, 0.0, -1.0), (0.0, -1.0, 0.0)))
     CONTROLS.append(dict(node="Rudder", kind="rudder", surface="Stab_V",

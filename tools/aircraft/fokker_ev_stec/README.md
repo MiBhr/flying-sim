@@ -63,6 +63,17 @@ The build is deterministic: two consecutive builds give byte-identical `.glb` fi
   `Cockpit_LOD1` is the single reduced cockpit mesh for views from outside.
 - `extras.hidden = true` (`Prop_1_Disc`): hidden until the application shows it.
 - Markings are separate meshes 3 to 4 mm above the skin (`*_Markings`, alpha mask).
+- **Tips and free edges are closed, never cut off.** Wing: over the tip zone (3.60 m to the
+  span) chord and thickness both shrink as a quarter ellipse, on 13 stations spaced by angle,
+  and the loft ends in a single point at the span, so the leading-edge radius runs round the
+  tip and the skins meet without an end plate. The whole wing uses one chordwise point
+  distribution; the aileron bay is cut out of the closed wing by a boolean (one hinge gap round
+  the aileron), which keeps the skin's shading even. Tail surfaces (tailplane, elevators, fin,
+  rudder with its balance area): plates whose outline carries a half-round edge of radius = half
+  the thickness all round (the steel-tube edge under the fabric); only the tailplane halves'
+  centreline edge stays square, where they butt. Smooth shading across tips; wing, aileron and
+  tail-surface textures are projected along one axis per part, so lozenge and paint continue
+  round the edges without a seam. Close-ups: `docs/renders/fokker_ev_stec_tip_*.png`.
 
 ### Sign conventions
 
@@ -132,8 +143,10 @@ Inertia: full tensor about the CG in file axes; products are `Ixy = sum(m*x*y)` 
 off-diagonal elements are `-Ixy`). Per-panel `span_m` is the semi-span. `tip_chord_m` is the chord
 at 95 % of the panel span, `root_chord_m` the largest chord in the inner 15 %.
 
-Collision file: `COL_Hull` (convex hull, 144 vertices, encloses every visual vertex within
-`hull_tolerance_m` = 0.02 m), `COL_Bounds_box`, and the primitive compound
+Collision file: `COL_Hull` (convex hull, 119 vertices, encloses every visual vertex within
+`hull_tolerance_m` = 0.02 m; built by adding the farthest-out visual vertex until all are within
+0.01 m, input merged on a 2 mm grid because bmesh's hull turns non-convex on near-coincident
+points; the earlier centre scaling inflated the span by ~15 %), `COL_Bounds_box`, and the primitive compound
 `COL_Fuselage_capsule`, `COL_Wing_L_box`, `COL_Wing_R_box`, `COL_StabH_box`, `COL_StabV_box`,
 `COL_Nose_sphere`, `COL_Gear_box`. Each primitive's extras are USF `ColliderData` (`shape`,
 `size`, `offset`) plus `orientation_deg` and `parent`. Gear contact is not a collider: use the
@@ -147,15 +160,15 @@ about +-10 mm per pixel. "model" = measured from the generated geometry by `buil
 
 | quantity | value | source |
 |---|---|---|
-| length | 5.865 m stated; model 5.861 m | plan, dimension table |
-| span | 8.400 m stated; model 8.399 m | plan, dimension table |
+| length | 5.865 m stated; model 5.862 m | plan, dimension table |
+| span | 8.400 m stated; model 8.400 m | plan, dimension table |
 | height | **2.600 m**; model 2.625 m (three-point attitude, top of the wing) | plan: the damaged digit reads 6; the three-point height measured from the side view is 2.61 m, so 2.80 is excluded. The stated height is the tail-down height to the wing, without the propeller |
 | height, thrust line level | 2.760 m | model |
 | propeller diameter | 2.600 m | plan |
 | maximum chord | 1.500 m | plan |
 | track | 1.765 m | plan |
-| wing area | 10.26 m2 | model (planform of the plan's top view, incl. ailerons, minus the cut-out). Commonly cited: 10.7 m2; the plan's planform gives 4 % less |
-| MAC / aspect ratio | 1.273 m / 6.87 | model |
+| wing area | 10.31 m2 | model (planform of the plan's top view, incl. ailerons, minus the cut-out). Commonly cited: 10.7 m2; the plan's planform gives 4 % less |
+| MAC / aspect ratio | 1.277 m / 6.85 | model |
 | wing leading edge at the centre | 0.769 m aft of the datum, 1.02 m half-width of the constant-chord centre section | plan, top + side view |
 | taper | leading edge 0.157 m aft at 3.99 m, trailing edge 0.365 m forward at 3.90 m, rounded tips from 3.60 m | plan, top view |
 | trailing-edge cut-out | 0.39 m deep, 0.43 .. 0.76 m wide | plan, top view |
@@ -167,7 +180,7 @@ about +-10 mm per pixel. "model" = measured from the generated geometry by `buil
 | ailerons | 2.30 .. 3.91 m from the centreline, chord 0.30 .. 0.22 m, 0.407 m2 each | plan, top view; area from the model |
 | tailplane | root leading edge 4.008 m aft of datum, fixed half-span 1.107 m, tip 1.397 m | plan, top view |
 | elevator | hinge 5.246 m, trailing edge 5.683 m aft of datum, 0.556 m2 per half; V cut-out for the rudder 0.05 m wide at the hinge, 0.22 m at the trailing edge (half-widths) | plan; cut-out from `reference/profile_arma_hobby_4view.webp` (the plan draws it wider: 0.34 m); area from the model |
-| fin / rudder | fin 4.27 .. 5.316 m, top 0.68 m; rudder ellipse 0.88 x 1.00 m, top 1.10 m above thrust line, 0.566 m2; fin + rudder 0.704 m2 | plan, side view; area from the model |
+| fin / rudder | fin 4.27 .. 5.316 m, top 0.68 m; rudder ellipse 0.88 x 1.00 m, top 1.10 m above thrust line, 0.565 m2; fin + rudder 0.702 m2 | plan, side view; area from the model |
 | fuselage | firewall 0.63 m, stern post 5.316 m aft of datum (0.06 m wide there); width 0.79 m; depth 0.75 m at the front; lines from 8 stations | plan, side + top view, sections A-A .. D-D |
 | cowling | radius 0.50 m, flat-cut at the fuselage bottom line | plan, side/front view |
 | axle | 0.944 m aft of datum, 1.270 m below the thrust line | plan, side + front view |
@@ -178,8 +191,8 @@ about +-10 mm per pixel. "model" = measured from the generated geometry by `buil
 | control deflections | ailerons +-20, elevator -25/+20, rudder +-25 deg | **assumption** (not on the plan) |
 | cockpit, pilot eye | oval opening in the decking, 0.67 m wide and 0.62 m long, 1.99 .. 2.61 m aft of datum; at its sides the edge dips to the longeron line as on the side view; edged with a padded leather roll (plan: oval 0.63 m wide, 1.94 .. 2.60 m incl. the padding); eye 2.30 m aft, 0.745 m above the thrust line, on the line of the ring-and-bead sight | plan top/side view; eye on the sight line = seat pan + 0.725 m (assumption: the pilot aims through the sight) |
 | empty / loaded mass | 405 kg / 605 kg | published (see below), not on the plan |
-| CG | 1.395 m aft of datum, 0.146 m above the thrust line = **44 % MAC** | mass budget (assumed split, see below) |
-| inertia (file axes, kg m2) | Ixx 822 (pitch), Iyy 1083 (yaw), Izz 574 (roll), Iyz 69 | mass budget, boxes + parallel-axis theorem |
+| CG | 1.395 m aft of datum, 0.146 m above the thrust line = **44.5 % MAC** | mass budget (assumed split, see below) |
+| inertia (file axes, kg m2) | Ixx 822 (pitch), Iyy 1084 (yaw), Izz 574 (roll), Iyz 71 | mass budget, boxes + parallel-axis theorem |
 
 ### Mass budget
 
@@ -311,11 +324,11 @@ profiles used for this comparison (shape of the windscreen and of the cockpit cu
 
 | | LOD0 | LOD1 | LOD2 | limit |
 |---|---|---|---|---|
-| Exterior triangles | 30 611 | 11 420 | 3 943 | 150 000 |
+| Exterior triangles | 30 921 | 11 578 | 4 043 | 150 000 |
 | Engine bay triangles | 20 968 | 7 352 | 2 116 | 60 000 |
 | Cockpit triangles | 6 250 | 760 (`Cockpit_LOD1`) | - | 60 000 |
 | Textures, decoded with mips | 28.7 MB | | | 128 MB |
-| `fokker_ev_stec.glb` | 4.22 MB | | | 150 MB |
+| `fokker_ev_stec.glb` | 4.19 MB | | | 150 MB |
 
 LOD distances (`extras.fsim.lods`): LOD0 to 40 m, LOD1 to 200 m, LOD2 beyond. LOD1/LOD2 are made
 with Blender's Decimate modifier (35 % and 10 %); parts smaller than 0.25 m are dropped at LOD2.
@@ -326,7 +339,7 @@ Textures (6, all embedded PNG): lozenge 1024, wing paint 512, propeller wood 256
 
 - Height 2.600 m instead of the suggested 2.80 m (see the table).
 - Masses 405 / 605 kg instead of about 406 / 586 kg (see Mass budget).
-- Wing area from the plan is 10.26 m2, not 10.7 m2.
+- Wing area from the plan is 10.31 m2, not 10.7 m2.
 - `<Name>_Hinge` nodes were added; without them a vertical rudder hinge cannot be local X of a
   pivot whose rest rotation is identity.
 - The rotary engine is its own pivot `Engine_1` under `Engine_Bay` (a node may sit in one group

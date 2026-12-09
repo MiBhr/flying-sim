@@ -27,6 +27,7 @@ TEX_DIR = os.path.join(OUT, "textures")
 
 HULL_TOLERANCE_M = 0.02
 HULL_MAX_VERTS = 200
+HULL_GRID_M = 0.002
 LODS = [
     {"level": 0, "suffix": "", "max_distance_m": 40.0},
     {"level": 1, "suffix": "_LOD1", "max_distance_m": 200.0, "ratio": 0.35},
@@ -143,8 +144,8 @@ def world_matrix(n, cg):
     ))
 
 
-def box_uv(p, nrm, tile):
-    ax = max(range(3), key=lambda k: abs(nrm[k]))
+def box_uv(p, nrm, tile, axis=None):
+    ax = max(range(3), key=lambda k: abs(nrm[k])) if axis is None else axis
     if ax == 0:
         return (p[1] / tile, p[2] / tile)
     if ax == 1:
@@ -193,7 +194,8 @@ def make_mesh_data(name, mesh, mats, wm_inv, cg, keep_normals):
                 nrm = poly.normal
                 wn = wm_inv.inverted().to_3x3() @ nrm
                 for li in poly.loop_indices:
-                    layer.data[li].uv = box_uv(world[me.loops[li].vertex_index], wn, tile)
+                    layer.data[li].uv = box_uv(world[me.loops[li].vertex_index], wn, tile,
+                                                  mesh.uv_axis)
             else:
                 for li in poly.loop_indices:
                     layer.data[li].uv = (0.0, 0.0)
@@ -342,12 +344,11 @@ def max_outside(points, ns, ds):
     return worst
 
 
-def build_hull(points):
-    """Convex hull with <= HULL_MAX_VERTS vertices that encloses the points within tolerance."""
-    dirs = fibonacci_dirs(HULL_MAX_VERTS)
-    sup = np.unique(points[np.argmax(points @ dirs.T, axis=0)], axis=0)
+def convex_hull_mesh(pts):
+    # bmesh's hull turns non-convex on near-coincident points: merge them on a 2 mm grid first
+    pts = np.unique(np.round(np.asarray(pts) / HULL_GRID_M) * HULL_GRID_M, axis=0)
     bm = bmesh.new()
-    for p in sup:
+    for p in pts:
         bm.verts.new(p)
     res = bmesh.ops.convex_hull(bm, input=bm.verts)
     junk = list({
@@ -363,15 +364,30 @@ def build_hull(points):
     bm.verts.index_update()
     verts = np.array([v.co[:] for v in bm.verts])
     faces = [[v.index for v in f.verts] for f in bm.faces]
-    ns, ds, c = hull_planes(verts, faces)
-    out = max_outside(points, ns, ds)
-    if out > HULL_TOLERANCE_M * 0.5:
-        k = (out - HULL_TOLERANCE_M * 0.5) / float((ds - ns @ c).min())
-        verts = c + (verts - c) * (1 + k)
-        for v, p in zip(bm.verts, verts):
-            v.co = p
+    return bm, verts, faces
+
+
+def build_hull(points):
+    """Convex hull with <= HULL_MAX_VERTS vertices that encloses the points within tolerance.
+
+    Starts from the support points of a set of directions, then adds the visual vertex lying
+    farthest outside until every vertex is within half the tolerance. (Earlier exports scaled
+    the hull about its centre instead, which inflated the span by ~15 %.)"""
+    dirs = fibonacci_dirs(HULL_MAX_VERTS // 2)
+    pts = [tuple(p) for p in np.unique(points[np.argmax(points @ dirs.T, axis=0)], axis=0)]
+    while True:
+        bm, verts, faces = convex_hull_mesh(pts)
         ns, ds, c = hull_planes(verts, faces)
-        out = max_outside(points, ns, ds)
+        worst_i, out = -1, 0.0
+        for i in range(0, len(points), 20000):
+            d = (points[i:i + 20000] @ ns.T - ds).max(axis=1)
+            j = int(d.argmax())
+            if float(d[j]) > out:
+                worst_i, out = i + j, float(d[j])
+        if out <= HULL_TOLERANCE_M * 0.5 or len(verts) >= HULL_MAX_VERTS or len(pts) > 4 * HULL_MAX_VERTS:
+            break
+        bm.free()
+        pts.append(tuple(points[worst_i]))
     if out > HULL_TOLERANCE_M:
         raise ValueError(f"COL_Hull: visual vertices up to {out:.4f} m outside (tol {HULL_TOLERANCE_M})")
     if len(verts) > HULL_MAX_VERTS:

@@ -141,8 +141,8 @@ def world_matrix(n, cg):
     ))
 
 
-def box_uv(p, nrm, tile):
-    ax = max(range(3), key=lambda k: abs(nrm[k]))
+def box_uv(p, nrm, tile, axis=None):
+    ax = axis if axis is not None else max(range(3), key=lambda k: abs(nrm[k]))
     if ax == 0:
         return (p[1] / tile, p[2] / tile)
     if ax == 1:
@@ -191,7 +191,8 @@ def make_mesh_data(name, mesh, mats, wm_inv, cg, keep_normals):
                 nrm = poly.normal
                 wn = wm_inv.inverted().to_3x3() @ nrm
                 for li in poly.loop_indices:
-                    layer.data[li].uv = box_uv(world[me.loops[li].vertex_index], wn, tile)
+                    layer.data[li].uv = box_uv(world[me.loops[li].vertex_index], wn, tile,
+                                                 getattr(mesh, "uv_axis", None))
             else:
                 for li in poly.loop_indices:
                     layer.data[li].uv = (0.0, 0.0)

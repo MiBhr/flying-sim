@@ -200,7 +200,7 @@ def wing_te(x):
 def wing_thick(x):
     ax = abs(x)
     t = interp(ax, [(0.0, WING_T_ROOT), (WING_CS_X, WING_T_ROOT), (HALF_SPAN, WING_T_TIP)])
-    return t * max(_tip_scale(ax), 0.03) ** 0.8
+    return t * _tip_scale(ax) ** 0.8
 
 
 def _yt(c):
@@ -277,27 +277,43 @@ def _stations(a, b, step):
 
 
 def build_wing():
-    eps = 1e-4
     xs = [0.0, 0.11, CUTOUT_X_IN, 0.27, 0.325, CUTOUT_X_OUT]
     xs += _stations(CUTOUT_X_OUT, WING_CS_X, 0.16)[1:]
-    xs += _stations(WING_CS_X, AIL_X0 - eps, 0.16)[1:]
-    rings = [_wing_ring(x, 0.0, 1.0) for x in xs]
+    xs += _stations(WING_CS_X, AIL_X0, 0.16)[1:]
     ail_x = _stations(AIL_X0, WING_TIP_X0, 0.13) + _stations(WING_TIP_X0, AIL_X1, 0.062)[1:]
-    for x in ail_x:
-        rings.append(_wing_ring(x, 0.0, _c_of_y(x, aileron_hinge_y(x) + HINGE_GAP)))
-    tip_x = [AIL_X1 + eps] + [
+    xs += ail_x[1:]
+    # every section is the full airfoil (one chordwise point distribution along the whole span,
+    # so the skin shades evenly); the aileron bay is cut out of the closed wing afterwards
+    rings = [_wing_ring(x, 0.0, 1.0) for x in xs]
+    # tip: chord and thickness both close as a quarter ellipse (stations spaced by angle), and the
+    # loft ends in a single point at the span, so the leading-edge radius carries round the tip
+    # bow and upper and lower skins meet without an end plate [plan top + front view]
+    tip_x = [
         WING_TIP_X0 + (HALF_SPAN - WING_TIP_X0) * math.sin(math.radians(a))
-        for a in (35, 45, 55, 64, 72, 79, 84.5, 88)
+        for a in (34, 40, 46, 52, 58, 63.5, 68.5, 73, 77, 80.5, 83.5, 86, 88)
     ]
     rings += [_wing_ring(x, 0.0, 1.0) for x in tip_x]
-    wing_r = mk.loft(rings, None, cap_start=True, cap_end=True, ring_mats=_wing_mat)
+    last = rings[-1]
+    tip_pt = (HALF_SPAN, sum(p[1] for p in last) / len(last), sum(p[2] for p in last) / len(last))
+    wing_r = mk.loft(rings, None, cap_start=True, ring_mats=_wing_mat, end_point=tip_pt)
     wing_r.smooth_angle = 50.0
+    wing_r.uv_axis = 2
     arings = [_wing_ring(x, _c_of_y(x, aileron_hinge_y(x) - HINGE_GAP), 1.0) for x in ail_x]
     ail_r = mk.loft(arings, None, cap_start=True, cap_end=True, ring_mats=_wing_mat)
     ail_r.smooth_angle = 50.0
+    ail_r.uv_axis = 2
 
-    static("Wing_R", "Exterior", wing_r)
-    static("Wing_L", "Exterior", wing_r.mirrored_x())
+    # aileron bay: a prism behind the hinge line (one gap ahead of it), one gap wider than the
+    # aileron at both ends, reaching past the trailing edge and both skins
+    bay = []
+    for x in [AIL_X0 - HINGE_GAP] + ail_x[1:-1] + [AIL_X1 + HINGE_GAP]:
+        xc = min(max(x, AIL_X0), AIL_X1)
+        yf = aileron_hinge_y(xc) + HINGE_GAP
+        bay.append([(x, yf, WING_Z_TOP - 0.40), (x, wing_te(xc) - 0.30, WING_Z_TOP - 0.40),
+                    (x, wing_te(xc) - 0.30, WING_Z_TOP + 0.20), (x, yf, WING_Z_TOP + 0.20)])
+    bay = mk.loft(bay, None, cap_start=True, cap_end=True)
+    static("Wing_R", "Exterior", wing_r, mods=[("cut", bay)])
+    static("Wing_L", "Exterior", wing_r.mirrored_x(), mods=[("cut", bay.mirrored_x())])
 
     # aileron hinge line on the upper surface (Fokker ailerons were hinged at the top skin)
     def hp(x):
@@ -611,7 +627,7 @@ def two_tone_plate(outline, thickness, split_b, mat_hi, mat_lo, **kw):
     for k, f in enumerate(m.f):
         m.fm[k] = mat_hi if sum(height(i) for i in f) / len(f) > split_b else mat_lo
     i1, i2 = cross
-    for base in (0, 3 * n):
+    for base in (0, m.top_base):
         for loop in (list(range(i1, i2 + 1)), list(range(i2, n)) + list(range(0, i1 + 1))):
             idx = [base + i for i in loop]
             mid = sum(height(i) for i in idx) / len(idx)
@@ -635,7 +651,8 @@ def build_tail():
     # one surface without a groove down the middle
     stab_r = mk.lens_plate(stab, STAB_T, "Mat_Lozenge", origin=(0, 0, STAB_Z), inset=0.03,
                            flat=lambda a, b: abs(a) < 1e-9)
-    stab_r.smooth_angle = 20.0  # flat faces shade evenly; only the rounded rim is smooth
+    stab_r.smooth_angle = 35.0  # flat faces shade evenly; the half-round rim is smooth
+    stab_r.uv_axis = 2
     static("Stab_H_R", "Exterior", stab_r)
     static("Stab_H_L", "Exterior", stab_r.mirrored_x())
 
@@ -649,7 +666,8 @@ def build_tail():
     # its full 25 deg deflection
     elev += [(0.22, ELEV_TE_Y), (0.05, ELEV_HINGE_Y - 0.03)]
     el_r = mk.lens_plate(elev, STAB_T * 0.9, "Mat_Lozenge", origin=(0, 0, STAB_Z), inset=0.03)
-    el_r.smooth_angle = 20.0
+    el_r.smooth_angle = 35.0
+    el_r.uv_axis = 2
     for side, sx in (("R", 1.0), ("L", -1.0)):
         a = (sx * 0.05, ELEV_HINGE_Y, STAB_Z)
         b = (sx * xs, ELEV_HINGE_Y, STAB_Z)
@@ -664,8 +682,10 @@ def build_tail():
     # triangle: its upper edge is one straight diagonal from the leading edge to the top of the
     # rudder post [plan side view]
     fin = [(FIN_LE_Y, fin_base_z), (RUD_HINGE_Y + g, fin_base_z), (RUD_HINGE_Y + g, FIN_TOP_Z)]
-    static("Stab_V", "Exterior", mk.lens_plate(fin, 0.030, "Mat_Lozenge", origin=(0, 0, 0),
-                                              u=(0, 1, 0), v=(0, 0, 1), inset=0.02))
+    fin_m = mk.lens_plate(fin, 0.030, "Mat_Lozenge", origin=(0, 0, 0), u=(0, 1, 0), v=(0, 0, 1))
+    fin_m.smooth_angle = 35.0
+    fin_m.uv_axis = 0
+    static("Stab_V", "Exterior", fin_m)
 
     # rudder [plan side view]: comma shape, balance area above the fin; s = distance aft of hinge
     # ellipse centre 0.105 m aft of the hinge, semi-axes 0.441 (fore-aft) x 0.50 (vertical)
@@ -698,7 +718,8 @@ def build_tail():
     # colours of no. 001 [colour profile on the Kagero monograph cover, museum replica]:
     # upper half red, lower half white, divided at the height of the ellipse centre
     rud = two_tone_plate(rud_outline, 0.034, ce_z, "Mat_Rudder_Red", "Mat_Rudder_White",
-                         u=(0, 1, 0), v=(0, 0, 1), inset=0.03)
+                         u=(0, 1, 0), v=(0, 0, 1))
+    rud.smooth_angle = 35.0
     h = (0.0, 0.0, -1.0)
     aft = (0.0, -1.0, 0.0)
     top, foot = (0.0, RUD_HINGE_Y, FIN_TOP_Z), (0.0, RUD_HINGE_Y, -0.049)

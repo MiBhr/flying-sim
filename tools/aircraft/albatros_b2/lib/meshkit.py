@@ -78,6 +78,7 @@ class Mesh:
         self.fuv = []
         self.mat = mat
         self.smooth_angle = 40.0
+        self.uv_axis = None  # box-UV projection axis forced for every face (0 x, 1 y, 2 z)
 
     def face(self, idx, mat=None, uv=None):
         self.f.append(tuple(idx))
@@ -113,6 +114,7 @@ class Mesh:
     def mirrored_x(self):
         m = Mesh(self.mat)
         m.smooth_angle = self.smooth_angle
+        m.uv_axis = self.uv_axis
         m.v = [(-p[0], p[1], p[2]) for p in self.v]
         for i, f in enumerate(self.f):
             m.f.append(tuple(reversed(f)))
@@ -124,6 +126,7 @@ class Mesh:
     def copy(self):
         m = Mesh(self.mat)
         m.smooth_angle = self.smooth_angle
+        m.uv_axis = self.uv_axis
         m.v = list(self.v)
         m.f = list(self.f)
         m.fm = list(self.fm)
@@ -144,6 +147,36 @@ def rot_point(p, axis, deg, origin=(0.0, 0.0, 0.0)):
     q = vsub(p, origin)
     r = vadd(vadd(vmul(q, c), vmul(vcross(k, q), s)), vmul(k, vdot(k, q) * (1 - c)))
     return vadd(r, origin)
+
+
+def weld(m, eps=1e-7):
+    """Merges coincident vertices (a degenerate end ring) so normals run smoothly across them.
+
+    Faces keep their order; a face left with fewer than 3 distinct vertices is dropped.
+    """
+    key, remap, v = {}, [], []
+    for p in m.v:
+        k = tuple(round(c / eps) for c in p)
+        if k not in key:
+            key[k] = len(v)
+            v.append(p)
+        remap.append(key[k])
+    f, fm, fuv = [], [], []
+    for i, face in enumerate(m.f):
+        idx, uv = [], []
+        for n, k in enumerate(face):
+            r = remap[k]
+            if r not in idx:
+                idx.append(r)
+                if m.fuv[i] is not None:
+                    uv.append(m.fuv[i][n])
+        if len(idx) < 3:
+            continue
+        f.append(tuple(idx))
+        fm.append(m.fm[i])
+        fuv.append(tuple(uv) if m.fuv[i] is not None else None)
+    m.v, m.f, m.fm, m.fuv = v, f, fm, fuv
+    return m
 
 
 def merge(meshes, mat=None):
@@ -369,8 +402,10 @@ def plate(outline, thickness, mat=None, origin=(0.0, 0.0, 0.0), u=(1, 0, 0), v=(
 
 
 def lens_plate(outline, thickness, mat=None, origin=(0.0, 0.0, 0.0), u=(1, 0, 0), v=(0, 1, 0),
-               inset=0.02, edge=0.3, flat=None):
-    """Plate with thinned (rounded) edges: outline polygon inset towards its centroid.
+               inset=0.02, flat=None, steps=6):
+    """Plate whose edges are rounded: a quarter ellipse (inset in the plane, half the thickness
+    across it) from each face round to the outline, where the plate closes to zero thickness with
+    a vertical tangent; no flat edge band.
 
     flat(a, b) -> True marks outline points that keep the full thickness (a square edge), for an
     edge that butts against the mirrored half of the same surface.
@@ -393,7 +428,10 @@ def lens_plate(outline, thickness, mat=None, origin=(0.0, 0.0, 0.0), u=(1, 0, 0)
         return pts
 
     h = thickness / 2
-    rings = [ring(inset, -h), ring(0.0, -h * edge), ring(0.0, h * edge), ring(inset, h)]
+    rings = []
+    for k in range(-steps, steps + 1):
+        a = math.pi / 2 * k / steps
+        rings.append(ring(inset * (1.0 - math.cos(a)), h * math.sin(a)))
     m = loft(rings, mat, cap_start=True, cap_end=True)
     m.smooth_angle = 50.0
     return m

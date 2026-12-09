@@ -213,6 +213,7 @@ cancels.
 | incidence | 1.0 deg | side view 0 +- 1 deg; 1 deg chosen as typical |
 | airfoil | thin cambered: 6.5 % thick, 4.5 % camber at 35 % | "Przekroj przez skrzydlo" drawing on `69c048c9-...jpeg` (thickness and camber read, NACA-style distribution assumed) |
 | wing tips | straight, rounded corners: 0.32 m spanwise, LE corner 0.32 m, TE corner 0.18 m | top view, Ark.4 strips |
+| tip closing | no flat end plates. Wings and ailerons: over the 0.32 m tip zone the section thickness scales by sqrt(1-u^2) (u = 0 at the zone start, 1 at the tip; 9 stations spaced by angle), so the last ring is the camber line and the skins meet in a rounded tip bow; that ring is welded (`meshkit.weld`) so normals run smoothly round it, no end cap. Tailplane, elevators, fin, rudder: `lens_plate` closes every free edge with a quarter ellipse (inset in plane, half thickness across), and the elevator and rudder outlines are a Catmull-Rom curve through the drawn points. Camouflage UVs on these surfaces use one fixed projection (top for wings and tailplane, side for fin and rudder), so the pattern runs on round the tip. Close-ups: `docs/renders/albatros_b2_tip_*.png` | owner's bug report 2026-12-05, top view |
 | upper TE cut-out over the pilot | half width 0.45 m, depth 0.20 m | top view, museum photo |
 | lower wing root cut-outs | from LE + 0.89 m to the TE, from the root to x = 0.80 m | bottom view, museum photo |
 | ailerons (upper only) | x 3.70 m to the tip, hinge at s 2.48 (0.58 m chord), TE 0.12 m behind the wing TE | top view, front view, side view |
@@ -271,7 +272,7 @@ right, intake and throttle on the left); their lateral offset (0.8 mm for the wh
 neglected so that the mirror plane stays x = 0 (`centreline=True` in `geom.py`).
 
 Result: CG at s 2.00, z 0.14 above the thrust line, **44 % of the reference MAC** (see open
-questions). Inertia about the CG (file axes): Ixx 2496, Iyy 4063, Izz 2362 kg m^2.
+questions). Inertia about the CG (file axes): Ixx 2491, Iyy 4058, Izz 2361 kg m^2.
 
 ## Livery
 
@@ -349,7 +350,7 @@ The owner confirmed the card model's camouflage, **"Alb. B.II 1302/15 Ada"** (sh
 
 | budget | limit | actual |
 |---|---|---|
-| exterior LOD0 triangles | 150 000 | 44 873 (LOD1 18 122, LOD2 7 816) |
+| exterior LOD0 triangles | 150 000 | 47 799 (LOD1 19 110, LOD2 8 058) |
 | cockpit LOD0 triangles | 60 000 | 9 450 (`Cockpit_LOD1` 1 285) |
 | engine bay LOD0 triangles | 60 000 | 3 672 (LOD1 1 298, LOD2 386) |
 | textures (decoded, with mipmaps) | 128 MB | 27.3 MB |

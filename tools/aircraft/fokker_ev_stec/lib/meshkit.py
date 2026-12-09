@@ -78,6 +78,9 @@ class Mesh:
         self.fuv = []
         self.mat = mat
         self.smooth_angle = 40.0
+        # None: textures are box-projected by face normal; 0/1/2: projected along that axis for
+        # every face, so a pattern continues round rounded edges and tips without a seam
+        self.uv_axis = None
 
     def face(self, idx, mat=None, uv=None):
         self.f.append(tuple(idx))
@@ -113,6 +116,7 @@ class Mesh:
     def mirrored_x(self):
         m = Mesh(self.mat)
         m.smooth_angle = self.smooth_angle
+        m.uv_axis = self.uv_axis
         m.v = [(-p[0], p[1], p[2]) for p in self.v]
         for i, f in enumerate(self.f):
             m.f.append(tuple(reversed(f)))
@@ -124,6 +128,7 @@ class Mesh:
     def copy(self):
         m = Mesh(self.mat)
         m.smooth_angle = self.smooth_angle
+        m.uv_axis = self.uv_axis
         m.v = list(self.v)
         m.f = list(self.f)
         m.fm = list(self.fm)
@@ -153,10 +158,13 @@ def merge(meshes, mat=None):
     return out
 
 
-def loft(rings, mat=None, closed=True, cap_start=False, cap_end=False, ring_mats=None):
+def loft(rings, mat=None, closed=True, cap_start=False, cap_end=False, ring_mats=None,
+         end_point=None):
     """Quads between consecutive rings (equal point counts).
 
     ring_mats: optional function (ring_index, segment_index) -> material name.
+    end_point: closes the loft past its last ring in one point (a fan of triangles), so a
+    tapering section ends in a pole instead of a flat cap.
     """
     m = Mesh(mat)
     n = len(rings[0])
@@ -175,6 +183,15 @@ def loft(rings, mat=None, closed=True, cap_start=False, cap_end=False, ring_mats
     cap_mat = ring_mats(0, 0) if ring_mats else None
     if cap_start:
         m.face(tuple(reversed(range(n))), cap_mat)
+    if end_point is not None:
+        if cap_end:
+            raise ValueError("loft: cap_end and end_point exclude each other")
+        pole = len(m.v)
+        m.v.append(tuple(end_point))
+        base = (len(rings) - 1) * n
+        for j in range(segs):
+            m.face((base + j, base + (j + 1) % n, pole),
+                   ring_mats(len(rings) - 1, j) if ring_mats else None)
     if cap_end:
         base = (len(rings) - 1) * n
         m.face(tuple(base + j for j in range(n)), cap_mat)
@@ -368,34 +385,66 @@ def plate(outline, thickness, mat=None, origin=(0.0, 0.0, 0.0), u=(1, 0, 0), v=(
     return m
 
 
+def offset_outline(outline, d, keep=None):
+    """The simple polygon outline [(a, b), ...] moved inwards by d (mitred corners, limited to
+    3 d at sharp corners). keep(a, b) -> True leaves that point where it is."""
+    n = len(outline)
+    area = sum(outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1]
+               for i in range(n))
+    sgn = 1.0 if area > 0 else -1.0  # counter-clockwise: the inside is left of each edge
+
+    def nb(i, step):
+        j = (i + step) % n
+        while math.hypot(outline[j][0] - outline[i][0], outline[j][1] - outline[i][1]) < 1e-9:
+            j = (j + step) % n
+            if j == i:
+                raise ValueError("offset_outline: degenerate outline")
+        return outline[j]
+
+    out = []
+    for i, (a, b) in enumerate(outline):
+        if keep is not None and keep(a, b):
+            out.append((a, b))
+            continue
+        pa, pb = nb(i, -1)
+        qa, qb = nb(i, 1)
+        n1 = (-(b - pb), a - pa)
+        n2 = (-(qb - b), qa - a)
+        l1, l2 = math.hypot(*n1), math.hypot(*n2)
+        n1 = (sgn * n1[0] / l1, sgn * n1[1] / l1)
+        n2 = (sgn * n2[0] / l2, sgn * n2[1] / l2)
+        k = 1.0 + n1[0] * n2[0] + n1[1] * n2[1]
+        mx, my = ((n1[0] + n2[0]) / k, (n1[1] + n2[1]) / k) if k > 1e-6 else (0.0, 0.0)
+        ml = math.hypot(mx, my)
+        if ml > 3.0:
+            mx, my = mx * 3.0 / ml, my * 3.0 / ml
+        out.append((a + d * mx, b + d * my))
+    return out
+
+
 def lens_plate(outline, thickness, mat=None, origin=(0.0, 0.0, 0.0), u=(1, 0, 0), v=(0, 1, 0),
-               inset=0.02, edge=0.3, flat=None):
-    """Plate with thinned (rounded) edges: outline polygon inset towards its centroid.
+               inset=None, edge=None, flat=None, segs=6):
+    """Thin plate whose free edges are fully rounded: a half-round of radius thickness / 2 runs
+    all round the outline (the welded steel-tube edge of a fabric-covered tail surface), so tips
+    and corners close smoothly instead of ending in a cut face.
 
     flat(a, b) -> True marks outline points that keep the full thickness (a square edge), for an
-    edge that butts against the mirrored half of the same surface.
+    edge that butts against the mirrored half of the same surface. `inset` and `edge` are
+    accepted for older callers and ignored. The flat faces are the last two faces; m.top_base is
+    the index of the top face's first vertex.
     """
     w = vnorm(vcross(u, v))
-    ca = sum(a for a, _ in outline) / len(outline)
-    cb = sum(b for _, b in outline) / len(outline)
-
-    def ring(k_in, off):
-        pts = []
-        for a, b in outline:
-            if flat is not None and flat(a, b):
-                p = vadd(origin, vadd(vmul(u, a), vmul(v, b)))
-            else:
-                da, db = a - ca, b - cb
-                d = math.hypot(da, db) or 1.0
-                s = max(d - k_in, d * 0.5) / d
-                p = vadd(origin, vadd(vmul(u, ca + da * s), vmul(v, cb + db * s)))
-            pts.append(vadd(p, vmul(w, off)))
-        return pts
-
     h = thickness / 2
-    rings = [ring(inset, -h), ring(0.0, -h * edge), ring(0.0, h * edge), ring(inset, h)]
+    rings = []
+    for k in range(segs + 1):
+        t = math.radians(-90.0 + 180.0 * k / segs)
+        pts2 = offset_outline(outline, h * (1.0 - math.cos(t)), flat)
+        off = h * math.sin(t)
+        rings.append([vadd(origin, vadd(vadd(vmul(u, a), vmul(v, b)), vmul(w, off)))
+                      for a, b in pts2])
     m = loft(rings, mat, cap_start=True, cap_end=True)
-    m.smooth_angle = 50.0
+    m.top_base = segs * len(outline)
+    m.smooth_angle = 60.0
     return m
 
 
