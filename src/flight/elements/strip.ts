@@ -84,6 +84,23 @@ export function stripMoment(strip: Strip, vLocal: Vec3, rho: number): Vec3 {
   };
 }
 
+/** Deflection beyond which the K′ fit is held, deg (the end of the fitted range). */
+const K_PRIME_MAX_DEG = 50;
+
+/**
+ * Empirical correction K′ for a plain flap's lift at large deflections (Roskam, Airplane Design
+ * Part VI, Fig. 10.7, curve for cf/c = 0.3): the boundary layer de-cambers and the flow separates
+ * on a deflected flap, so it adds less lift than the linear (thin-airfoil) theory. Polynomial fit
+ * to that curve from Grasmeyer, "Stability and Control Derivative Estimation and Engine-Out
+ * Analysis", VPI-AOE-254 (Virginia Tech, 1998). 1 up to ~14.6° (where the fit reaches 1), held
+ * past 50° (the fitted range). One curve for all chord ratios (assumed).
+ */
+export function largeDeflectionFactor(deltaRad: number): number {
+  const x = Math.min(Math.abs(deltaRad) * (180 / Math.PI), K_PRIME_MAX_DEG);
+  const fit = (((4e-7 * x - 7e-5) * x + 0.0047) * x - 0.1453) * x + 2.3167;
+  return Math.min(1, fit);
+}
+
 /**
  * Force on `strip` (body frame, at `strip.point`) moving with `vLocal` (its velocity relative to
  * the air, body frame, rotation and induced flows included). `deflections` maps control nodes to
@@ -116,7 +133,7 @@ export function stripForce(
   for (const c of strip.controls) {
     const delta = deflections.get(c.control) ?? 0;
     if (delta !== 0) {
-      alpha0 -= c.tau * delta * c.fraction;
+      alpha0 -= c.tau * largeDeflectionFactor(delta) * delta * c.fraction;
       clMax += c.clMaxPerRad * Math.abs(delta) * c.fraction;
       // deflected surface acts partly as a flat plate (assumed: 1.2·cf·sin²δ)
       cdExtra += 1.2 * c.chordRatio * Math.sin(delta) ** 2 * c.fraction;

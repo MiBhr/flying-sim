@@ -39,13 +39,21 @@ In an existing clone without the submodule: `git submodule update --init`.
 `package.json` to the new version, align the peer versions with USF's root `package.json`, run
 `npm install`, `npm run check`, `npm test`, and commit the submodule pointer with these changes.
 
-## Controls (starter scene)
+## Controls
 
 | Keys | Action |
 |---|---|
-| W / S | north / south |
-| A / D | west / east |
-| R / F | up / down |
+| W / S | stick forward / back; it moves while held (full travel in 2 s) and stays where you leave it |
+| A / D | stick left / right, likewise |
+| Space | centre the stick |
+| Q / E | left / right pedal (back to centre when released) |
+| ↑ / ↓ | throttle up / down |
+| ← / → | rpm lever (constant-speed propellers) |
+| M, N (held), O | magnetos on / off, starter, stop the engines |
+| B | brakes (the first press releases the parking brake) |
+| G, Z / X, , / . | gear, flaps up / down, trim nose down / up (where fitted) |
+| R | reset |
+| gamepad left stick | stick, added to where the keys hold it |
 | C | next camera (follow, cockpit, chase, orbit, free) |
 | [ / ], mouse drag | turn around the aircraft (orbit camera) |
 | ' / \, mouse drag | tilt (orbit camera) |

@@ -1,7 +1,7 @@
 import { VEC3_ZERO, type Vec3 } from '@usf/core';
 import { describe, expect, it } from 'vitest';
 import type { Strip } from '../airframe.js';
-import { sectionCoefficients, stripForce } from './strip.js';
+import { largeDeflectionFactor, sectionCoefficients, stripForce } from './strip.js';
 
 const DEG = Math.PI / 180;
 
@@ -110,5 +110,41 @@ describe('stripForce', () => {
     const other = stripForce(STRIP, v, 1.225, new Map([['Aileron_L', 0.2]]), 0).y;
     expect(down).toBeGreaterThan(base);
     expect(other).toBeCloseTo(base, 9);
+  });
+
+  it('a large deflection adds less lift per degree than a small one (K′)', () => {
+    // a low angle of attack keeps the strip far from its stall: only the deflection's effect counts
+    const v = velocityAt(50, 0);
+    const base = stripForce(STRIP, v, 1.225, none, 0).y;
+    const lift = (deg: number) =>
+      stripForce(STRIP, v, 1.225, new Map([['Aileron_R', deg * DEG]]), 0).y - base;
+    expect(lift(30) / lift(10)).toBeCloseTo(3 * largeDeflectionFactor(30 * DEG), 2);
+    expect(lift(30) / lift(10)).toBeLessThan(2);
+  });
+});
+
+describe('largeDeflectionFactor (K′, Roskam Fig. 10.7, cf/c ≈ 0.3)', () => {
+  it('1 for small deflections, either sign', () => {
+    expect(largeDeflectionFactor(0)).toBe(1);
+    expect(largeDeflectionFactor(10 * DEG)).toBe(1);
+    expect(largeDeflectionFactor(-10 * DEG)).toBe(1);
+  });
+
+  it('falls with the deflection: about 0.79 at 20°, 0.62 at 30°, 0.55 at 50°', () => {
+    expect(largeDeflectionFactor(20 * DEG)).toBeCloseTo(0.795, 2);
+    expect(largeDeflectionFactor(-20 * DEG)).toBeCloseTo(0.795, 2);
+    expect(largeDeflectionFactor(30 * DEG)).toBeCloseTo(0.622, 2);
+    expect(largeDeflectionFactor(50 * DEG)).toBeCloseTo(0.552, 2);
+  });
+
+  it('continuous and never rising with the deflection, held past the fitted range', () => {
+    let last = 1;
+    for (let deg = 0; deg <= 90; deg += 0.05) {
+      const k = largeDeflectionFactor(deg * DEG);
+      expect(k).toBeLessThanOrEqual(last + 1e-9);
+      expect(last - k).toBeLessThan(0.005);
+      last = k;
+    }
+    expect(largeDeflectionFactor(80 * DEG)).toBeCloseTo(largeDeflectionFactor(50 * DEG), 9);
   });
 });

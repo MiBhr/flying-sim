@@ -80,6 +80,9 @@ export const EMPTY_OUTPUTS: FlightOutputs = {
 export const NO_COMMANDS: PilotCommands = {
   pitch: 0,
   roll: 0,
+  pitchKeys: 0,
+  rollKeys: 0,
+  stickCenter: false,
   yaw: 0,
   throttle: 0,
   throttleAbsolute: false,
@@ -100,6 +103,7 @@ export const AircraftState: ComponentType<AircraftStateData> = defineComponent<A
     commands: NO_COMMANDS,
     cockpit: {
       stick: { pitch: 0, roll: 0 },
+      stickHeld: { pitch: 0, roll: 0 },
       pedals: 0,
       throttle: [],
       rpmLever: [],

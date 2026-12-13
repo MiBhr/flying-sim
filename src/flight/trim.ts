@@ -115,6 +115,7 @@ function evaluate(airframe: Airframe, c: Condition, setup: Setup): Evaluation {
   const cockpit: CockpitControls = {
     ...base.cockpit,
     stick: { pitch: c.stickPitch, roll: 0 },
+    stickHeld: { pitch: c.stickPitch, roll: 0 },
     throttle: new Array<number>(engines).fill(c.throttle),
     magnetos: new Array<boolean>(engines).fill(true),
     trim: c.trim,

@@ -9,6 +9,14 @@ export interface PilotCommands {
   readonly pitch: number;
   /** [−1, 1]; +1 right wing down. */
   readonly roll: number;
+  /**
+   * Stick keys, a rate −1 … +1 (signs of `pitch`): they move the held stick, which stays where
+   * they leave it. `pitch` and `roll` (a gamepad stick) add to it directly.
+   */
+  readonly pitchKeys: number;
+  readonly rollKeys: number;
+  /** Puts the held stick back in the middle. */
+  readonly stickCenter: boolean;
   /** [−1, 1]; +1 nose right. */
   readonly yaw: number;
   /** Lever rate −1 … +1, or the lever position [0, 1] when `throttleAbsolute`. */
@@ -45,6 +53,9 @@ export function readCommands(input: InputReader): PilotCommands {
   return {
     pitch: axis(input, 'pitch'),
     roll: axis(input, 'roll'),
+    pitchKeys: axis(input, 'pitchKeys'),
+    rollKeys: axis(input, 'rollKeys'),
+    stickCenter: input.pressed('stickCenter'),
     yaw: axis(input, 'yaw'),
     throttle: axis(input, 'throttle'),
     throttleAbsolute: false,

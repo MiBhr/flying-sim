@@ -22,6 +22,9 @@ describe('readCommands', () => {
     expect(c).toEqual({
       pitch: 0,
       roll: 0,
+      pitchKeys: 0,
+      rollKeys: 0,
+      stickCenter: false,
       yaw: 0,
       throttle: 0,
       throttleAbsolute: false,
@@ -61,6 +64,11 @@ describe('readCommands', () => {
       reset: true,
     });
     expect(readCommands(reader({}, [], ['flapsUp'])).flaps).toBe(-1);
+  });
+
+  it('the stick keys are a rate of their own, apart from the stick axes', () => {
+    const c = readCommands(reader({ pitchKeys: -1, rollKeys: 1 }, [], ['stickCenter']));
+    expect(c).toMatchObject({ pitch: 0, roll: 0, pitchKeys: -1, rollKeys: 1, stickCenter: true });
   });
 
   it('clamps axes to [−1, 1]', () => {

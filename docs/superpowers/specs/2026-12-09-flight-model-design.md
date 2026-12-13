@@ -211,8 +211,11 @@ From each `surfaces[]` entry:
 - **Drag**: profile drag from the airfoil's `cd0` plus induced drag `CL² / (π e AR)` with Oswald
   `e` from aspect ratio and sweep.
 - **Controls**: a control surface covers the strips whose span overlaps its hinge line
-  (`hinge_m`). Its deflection δ shifts the strip's zero-lift angle by `τ · δ`, with `τ` from
-  `chord_ratio` (thin-airfoil flap effectiveness), lowers `cl_max` for up deflection and raises it
+  (`hinge_m`). Its deflection δ shifts the strip's zero-lift angle by `τ · K′(δ) · δ`, with `τ`
+  from `chord_ratio` (thin-airfoil flap effectiveness) and `K′` the empirical loss at large
+  deflections (Roskam Part VI Fig. 10.7, cf/c = 0.3, fit by Grasmeyer, VPI-AOE-254: 1 up to
+  ~15°, 0.79 at 20°, 0.62 at 30°, held past 50°). *Amended 2026-12-13 (owner): without K′ the
+  linear theory over-predicted full-deflection roll rates (Łoś ~100°/s at cruise).* It lowers `cl_max` for up deflection and raises it
   for flaps, and adds drag. Flaps use the same path with their own `cl_max` increment. Trim tabs
   act as a small offset of their parent control.
 - **Slats** (the Łoś's `fsim.slats`): automatic, no input. Each slat raises `cl_max` (and the
@@ -512,7 +515,11 @@ downwash at its steady value).
   axes), `throttle` (up/down on the keyboard, axis on the gamepad), `rpm` (up/down, constant-speed
   propellers only), `engineStart`, `engineStop` (all engines; per-engine selection later),
   `magnetos`, `flaps` (up/down notches), `trim` (up/down), `brakes`, `gear` (toggle), `reset`
-  (key R). Key bindings are left to the builder, without conflicts with the camera keys. An input
+  (key R). Key bindings are left to the builder, without conflicts with the camera keys.
+  *Amended 2026-12-13 (owner):* the stick keys are rate actions `pitchKeys`, `rollKeys` (0.5 of
+  the travel per second) that move a held stick, which stays where they leave it; `stickCenter`
+  (Space) centres it; the `pitch`/`roll` axes (gamepad) add to the held stick. A HUD indicator
+  draws the stick, pedals, throttles and trim. An input
   the aircraft has no device for does nothing. The placeholder `moveX/Y/Z` actions and the hover
   system are removed.
 - **Trim is honest.** Only an aircraft with an in-flight trim device (the Łoś's elevator tabs)

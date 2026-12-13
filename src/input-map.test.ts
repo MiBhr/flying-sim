@@ -15,4 +15,20 @@ describe('INPUT_MAP', () => {
     expect(INPUT_MAP.actions.vectors?.bindings).toEqual([{ control: 'keyboard/KeyV' }]);
     expect(INPUT_MAP.actions.lookCenter?.bindings).toEqual([{ control: 'keyboard/KeyH' }]);
   });
+
+  it('W/S and A/D move the stick by rate; Space centres it; the gamepad sticks stay direct', () => {
+    expect(INPUT_MAP.actions.pitchKeys?.bindings).toEqual([
+      { negative: 'keyboard/KeyW', positive: 'keyboard/KeyS' },
+    ]);
+    expect(INPUT_MAP.actions.rollKeys?.bindings).toEqual([
+      { negative: 'keyboard/KeyA', positive: 'keyboard/KeyD' },
+    ]);
+    expect(INPUT_MAP.actions.stickCenter?.bindings).toEqual([{ control: 'keyboard/Space' }]);
+    expect(INPUT_MAP.actions.pitch?.bindings).toEqual([
+      { control: 'gamepad0/axis1', deadzone: 0.1 },
+    ]);
+    expect(INPUT_MAP.actions.roll?.bindings).toEqual([
+      { control: 'gamepad0/axis0', deadzone: 0.1 },
+    ]);
+  });
 });

@@ -4,21 +4,19 @@ import type { InputMap } from '@usf/input';
 export const INPUT_MAP: InputMap = {
   version: 1,
   actions: {
-    // stick: S / W pitch (+1 nose up: stick back), D / A roll (+1 right wing down)
-    pitch: {
+    // stick (gamepad): pitch +1 nose up (stick back), roll +1 right wing down
+    pitch: { type: 'axis', bindings: [{ control: 'gamepad0/axis1', deadzone: 0.1 }] },
+    roll: { type: 'axis', bindings: [{ control: 'gamepad0/axis0', deadzone: 0.1 }] },
+    // stick keys move the stick at a rate and leave it there; Space centres it
+    pitchKeys: {
       type: 'axis',
-      bindings: [
-        { negative: 'keyboard/KeyW', positive: 'keyboard/KeyS' },
-        { control: 'gamepad0/axis1', deadzone: 0.1 },
-      ],
+      bindings: [{ negative: 'keyboard/KeyW', positive: 'keyboard/KeyS' }],
     },
-    roll: {
+    rollKeys: {
       type: 'axis',
-      bindings: [
-        { negative: 'keyboard/KeyA', positive: 'keyboard/KeyD' },
-        { control: 'gamepad0/axis0', deadzone: 0.1 },
-      ],
+      bindings: [{ negative: 'keyboard/KeyA', positive: 'keyboard/KeyD' }],
     },
+    stickCenter: { type: 'button', bindings: [{ control: 'keyboard/Space' }] },
     // pedals: E / Q (+1 nose right)
     yaw: {
       type: 'axis',

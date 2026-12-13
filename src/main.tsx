@@ -37,6 +37,7 @@ import { flatGround } from './flight/ground.js';
 import { fetchAircraftFiles } from './flight/load.js';
 import { AircraftState, type FlightStatus } from './flight/state.js';
 import { airStart, createFlightSystem, createStatusSystem, groundStart } from './flight/system.js';
+import { ControlsPanel } from './hud/controls-panel.js';
 import { EnginePanel } from './hud/engine-panel.js';
 import { LoadVectors } from './hud/load-vectors-renderer.js';
 import { TelemetryPanel } from './hud/telemetry-panel.js';
@@ -298,6 +299,7 @@ createRoot(container).render(
       <AircraftPicker current={aircraft} />
       <StatusLine craft={scene.craft} />
       {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}
+      {airframe === undefined ? null : <ControlsPanel airframe={airframe} craft={scene.craft} />}
       {airframe === undefined ? null : <TelemetryPanel craft={scene.craft} gravity={GRAVITY} />}
       <p className="credits">{BRIGHT_STARS.licence}</p>
     </UsfProvider>

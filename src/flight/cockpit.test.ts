@@ -25,6 +25,9 @@ const LOS = await airframeOf('pzl_los');
 const IDLE: PilotCommands = {
   pitch: 0,
   roll: 0,
+  pitchKeys: 0,
+  rollKeys: 0,
+  stickCenter: false,
   yaw: 0,
   throttle: 0,
   throttleAbsolute: false,
@@ -133,5 +136,47 @@ describe('pedals', () => {
     const full = hold(1, 1);
     expect(hold(0, 0.4, full).pedals).toBeCloseTo(0.4, 6);
     expect(hold(0, 1, full).pedals).toBe(0);
+  });
+});
+
+describe('stick keys', () => {
+  function keys(
+    pitchKeys: number,
+    rollKeys: number,
+    seconds: number,
+    start = initialCockpit(D7, 'air'),
+  ) {
+    let c = start;
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      c = updateCockpit(c, { ...IDLE, pitchKeys, rollKeys }, D7, DT);
+    }
+    return c;
+  }
+
+  it('move the stick at 0.5 per second: a 0.4 s press gives 0.2, a held key reaches full in 2 s', () => {
+    expect(keys(-1, 0, 0.4).stick.pitch).toBeCloseTo(-0.2, 6);
+    expect(keys(0, 1, 0.6).stick.roll).toBeCloseTo(0.3, 6);
+    expect(keys(1, 0, 3).stick.pitch).toBe(1);
+  });
+
+  it('the stick stays where the keys left it', () => {
+    const held = keys(-1, 1, 0.4);
+    const later = keys(0, 0, 5, held);
+    expect(later.stick.pitch).toBeCloseTo(-0.2, 6);
+    expect(later.stick.roll).toBeCloseTo(0.2, 6);
+  });
+
+  it('centring puts the held stick back in the middle', () => {
+    const held = keys(-1, 1, 0.4);
+    const c = updateCockpit(held, { ...IDLE, stickCenter: true }, D7, DT);
+    expect(c.stick).toEqual({ pitch: 0, roll: 0 });
+  });
+
+  it('a stick axis (gamepad) adds its deflection to the held one, within [−1, 1]', () => {
+    const held = keys(-1, 0, 0.4);
+    expect(updateCockpit(held, { ...IDLE, pitch: 0.5 }, D7, DT).stick.pitch).toBeCloseTo(0.3, 6);
+    expect(updateCockpit(held, { ...IDLE, pitch: -1 }, D7, DT).stick.pitch).toBe(-1);
+    // released, the axis leaves only the held deflection
+    expect(updateCockpit(held, IDLE, D7, DT).stick.pitch).toBeCloseTo(-0.2, 6);
   });
 });

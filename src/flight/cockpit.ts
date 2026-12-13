@@ -5,8 +5,10 @@ import type { Airframe } from './airframe.js';
 import type { PilotCommands } from './commands.js';
 
 export interface CockpitControls {
-  /** [−1, 1], signs of `PilotCommands`. */
+  /** [−1, 1], signs of `PilotCommands`: the held stick plus the stick axes. */
   readonly stick: { readonly pitch: number; readonly roll: number };
+  /** Where the stick keys left the stick, [−1, 1]; it stays there until moved or centred. */
+  readonly stickHeld: { readonly pitch: number; readonly roll: number };
   readonly pedals: number;
   /** Per engine, [0, 1]. */
   readonly throttle: readonly number[];
@@ -32,6 +34,11 @@ const TRIM_RATE_PER_S = 0.25;
  * deflection, and on the ground the rudder in the slipstream can be dosed (assumed).
  */
 const PEDAL_RATE_PER_S = 1.5;
+/**
+ * The stick keys move the stick at most this fast, per second: a 0.4 s press gives a fifth of
+ * the travel, so small deflections can be set and held from a keyboard (assumed).
+ */
+const STICK_KEY_RATE_PER_S = 0.5;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -46,6 +53,7 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
   const air = start === 'air';
   return {
     stick: { pitch: 0, roll: 0 },
+    stickHeld: { pitch: 0, roll: 0 },
     pedals: 0,
     throttle: new Array<number>(n).fill(0),
     rpmLever: new Array<number>(n).fill(1),
@@ -70,8 +78,18 @@ export function updateCockpit(
   const notches = data.flaps?.notchesDeg.length ?? 1;
   const toggleMagnetos = cmd.magnetosToggle;
   const parkingBrake = c.parkingBrake && cmd.brakes === 0;
+  const held = (now: number, rate: number) =>
+    cmd.stickCenter ? 0 : clamp(now + rate * STICK_KEY_RATE_PER_S * dt, -1, 1);
+  const stickHeld = {
+    pitch: held(c.stickHeld.pitch, cmd.pitchKeys),
+    roll: held(c.stickHeld.roll, cmd.rollKeys),
+  };
   return {
-    stick: { pitch: cmd.pitch, roll: cmd.roll },
+    stick: {
+      pitch: clamp(stickHeld.pitch + cmd.pitch, -1, 1),
+      roll: clamp(stickHeld.roll + cmd.roll, -1, 1),
+    },
+    stickHeld,
     pedals: c.pedals + clamp(cmd.yaw - c.pedals, -PEDAL_RATE_PER_S * dt, PEDAL_RATE_PER_S * dt),
     throttle: c.throttle.map((t) =>
       clamp(cmd.throttleAbsolute ? cmd.throttle : t + cmd.throttle * throttleRate * dt, 0, 1),
