@@ -21,6 +21,11 @@ export interface ControlsView {
   /** [−1, 1], +1 nose up; only with a trim device. */
   readonly trim: number | undefined;
   readonly stickText: string;
+  readonly pedalsText: string;
+  /** Per engine, joined. */
+  readonly throttleText: string;
+  /** Only with a trim device. */
+  readonly trimText: string | undefined;
 }
 
 /** A deflection below this share counts as centred in the text, so it does not flicker. */
@@ -53,5 +58,8 @@ export function controlsView(cockpit: CockpitControls, hasTrim: boolean): Contro
     throttle: cockpit.throttle,
     trim: hasTrim ? cockpit.trim : undefined,
     stickText: words.length === 0 ? 'centred' : words.join(' · '),
+    pedalsText: share(cockpit.pedals, 'left', 'right') ?? 'centred',
+    throttleText: cockpit.throttle.map((t) => `${Math.round(t * 100)} %`).join(' · '),
+    trimText: hasTrim ? (share(cockpit.trim, 'nose down', 'nose up') ?? 'neutral') : undefined,
   };
 }

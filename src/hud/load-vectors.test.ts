@@ -1,7 +1,13 @@
 import { QUAT_IDENTITY, quatFromAxisAngle, type Vec3 } from '@usf/core';
 import { describe, expect, it } from 'vitest';
 import type { LoadSource } from '../flight/state.js';
-import { type LoadArrow, loadArrows, momentArcs } from './load-vectors.js';
+import {
+  type LoadArrow,
+  loadArrows,
+  momentArcs,
+  nextVectorMode,
+  shownArrows,
+} from './load-vectors.js';
 
 const W = 8000;
 const SCALE = { metresPerNewton: 2 / W, minLengthM: 0.3, maxOffsetM: 10 };
@@ -117,5 +123,45 @@ describe('momentArcs', () => {
 
   it('no arc for a moment under 1 N·m', () => {
     expect(momentArcs({ x: 0.5, y: 0, z: 0 }, REF)).toEqual([]);
+  });
+});
+
+describe('vector modes (key V)', () => {
+  it('V cycles: off → main → all → off', () => {
+    expect(nextVectorMode('off')).toBe('main');
+    expect(nextVectorMode('main')).toBe('all');
+    expect(nextVectorMode('all')).toBe('off');
+  });
+
+  const arrows = loadArrows(
+    [
+      src('wing', { x: 0, y: 8000, z: 0 }),
+      src('stab_h', { x: 0, y: -400, z: 0 }),
+      src('stab_v', { x: 30, y: 0, z: 0 }),
+      src('engine_1', { x: 0, y: 0, z: -1200 }),
+    ],
+    W,
+    QUAT_IDENTITY,
+    { x: 0, y: 0, z: -40 },
+    SCALE,
+  );
+
+  it('main: only the weight, the total and the airflow', () => {
+    const ids = shownArrows(arrows, 'main', W).map((a) => a.id);
+    expect(ids.sort()).toEqual(['airflow', 'total', 'weight']);
+  });
+
+  it('all: every source from 3 % of the weight, plus the weight, the total and the airflow', () => {
+    const ids = shownArrows(arrows, 'all', W).map((a) => a.id);
+    expect(ids).toContain('wing');
+    expect(ids).toContain('stab_h'); // 400 N = 5 %
+    expect(ids).toContain('engine_1');
+    expect(ids).not.toContain('stab_v'); // 30 N: in the table only
+    expect(ids).toContain('weight');
+    expect(ids).toContain('airflow');
+  });
+
+  it('off: nothing', () => {
+    expect(shownArrows(arrows, 'off', W)).toEqual([]);
   });
 });

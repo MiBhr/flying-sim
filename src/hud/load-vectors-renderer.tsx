@@ -24,10 +24,20 @@ import {
 } from 'three';
 import { worldToBody } from '../flight/math.js';
 import { AircraftState } from '../flight/state.js';
-import { type LoadArrow, loadArrows, momentArcs } from './load-vectors.js';
+import {
+  type LoadArrow,
+  loadArrows,
+  momentArcs,
+  nextVectorMode,
+  shownArrows,
+  type VectorMode,
+} from './load-vectors.js';
 
 /** Drawn after the scene, over the aircraft. */
 const RENDER_ORDER = 1000;
+/** Arrow head, in shaft radii: its length and its base radius. */
+const HEAD_LENGTH = 10;
+const HEAD_WIDTH = 4;
 const MAX_ARROWS = 16;
 const MAX_SWEEP_RAD = (300 * Math.PI) / 180;
 const ARC_SEGMENTS = 64;
@@ -120,14 +130,15 @@ class ArrowObject {
 
   show(a: LoadArrow, text: string | undefined): void {
     const length = Math.hypot(a.vectorBody.x, a.vectorBody.y, a.vectorBody.z);
-    const head = Math.min(length * 0.4, this.radiusM * 6);
+    // a head of fixed size, well wider than the shaft, so a short arrow still reads as one
+    const head = Math.min(length * 0.5, this.radiusM * HEAD_LENGTH);
     this.mat.color.set(a.color);
     this.root.position.set(a.originBody.x, a.originBody.y, a.originBody.z);
     this.dir.set(a.vectorBody.x, a.vectorBody.y, a.vectorBody.z).divideScalar(length);
     this.root.quaternion.copy(this.q.setFromUnitVectors(UP, this.dir));
     this.shaft.scale.set(this.radiusM, length - head, this.radiusM);
     this.head.position.set(0, length - head, 0);
-    this.head.scale.set(this.radiusM * 2.5, head, this.radiusM * 2.5);
+    this.head.scale.set(this.radiusM * HEAD_WIDTH, head, this.radiusM * HEAD_WIDTH);
     // the airflow's label at its upstream end, away from the centre of mass where most arrows meet
     this.label.sprite.position.set(0, a.id === 'airflow' ? 0 : length + this.radiusM * 2, 0);
     if (text !== undefined) {
@@ -252,7 +263,7 @@ export function LoadVectors({
     root.visible = false;
     const shaft = new CylinderGeometry(1, 1, 1, 10).translate(0, 0.5, 0);
     const head = new ConeGeometry(1, 1, 14).translate(0, 0.5, 0);
-    const radius = 0.006 * spanM;
+    const radius = 0.0025 * spanM;
     const labelM = 0.03 * spanM;
     const arrows = Array.from(
       { length: MAX_ARROWS },
@@ -262,7 +273,7 @@ export function LoadVectors({
     for (const o of [...arrows, ...arcs]) {
       root.add(o.root);
     }
-    return { root, shaft, head, arrows, arcs, lastLabels: 0 };
+    return { root, shaft, head, arrows, arcs, lastLabels: 0, mode: 'off' as VectorMode };
   }, [spanM]);
   useEffect(
     () => () => {
@@ -276,7 +287,8 @@ export function LoadVectors({
   );
   useFrameCallback(() => {
     if (input().pressed('vectors')) {
-      overlay.root.visible = !overlay.root.visible;
+      overlay.mode = nextVectorMode(overlay.mode);
+      overlay.root.visible = overlay.mode !== 'off';
     }
     if (!overlay.root.visible) {
       return;
@@ -289,12 +301,14 @@ export function LoadVectors({
     }
     const weightN = (body.mass ?? 0) * Math.hypot(gravity.x, gravity.y, gravity.z);
     const velocityBody = worldToBody(t.rotation, body.linearVelocity);
-    const arrows = loadArrows(state.outputs.loads, weightN, t.rotation, velocityBody, {
+    const all = loadArrows(state.outputs.loads, weightN, t.rotation, velocityBody, {
       metresPerNewton: (0.35 * spanM) / Math.max(weightN, 1),
-      minLengthM: 0.04 * spanM,
+      // long enough for a shaft behind the head
+      minLengthM: 0.06 * spanM,
       maxOffsetM: spanM,
       ...(anchors === undefined ? {} : { anchors }),
     });
+    const arrows = shownArrows(all, overlay.mode, weightN);
     const torque = state.outputs.loads.reduce(
       (s, l) => ({
         x: s.x + l.torqueBodyNm.x,

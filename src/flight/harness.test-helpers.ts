@@ -67,7 +67,7 @@ export async function createHeadlessFlight(
   world.add(entity, RigidBody, { mass: airframe.massKg, inertia: 1 });
   world.add(entity, Forces);
   applyStart(world, entity, spec);
-  const flight = createFlightSystem({ entity, airframe, ground, start: spec });
+  const flight = createFlightSystem({ entity, airframe, ground, start: spec, gravity: GRAVITY });
   const systems: System[] = [
     flight,
     createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),

@@ -15,6 +15,8 @@ const G0 = 9.80665;
 const DEG = Math.PI / 180;
 /** Far below the aircraft: no ground contact during trim. */
 const NO_GROUND = flatGround(-1e6);
+/** No ground to touch, so the step only sizes a contact that never happens. */
+const NO_CONTACT_STEP = { dtS: 1 / 60, gravity: { x: 0, y: -G0, z: 0 } };
 
 /** A steady flight condition. Angles in radians; `throttle`, `stickPitch`, `trim` cockpit units. */
 interface Condition {
@@ -146,12 +148,12 @@ function evaluate(airframe: Airframe, c: Condition, setup: Setup): Evaluation {
     }
   }
   let state: AircraftStateData = { ...base, cockpit, subsystems };
-  let loads = computeLoads(airframe, k, state, air, NO_GROUND);
+  let loads = computeLoads(airframe, k, state, air, NO_GROUND, NO_CONTACT_STEP);
   const link = airframe.downwash;
   for (let i = 0; link !== undefined && i < 6; i++) {
     const eps = (link.factor * 2 * loads.wingLiftCoefficient) / (Math.PI * link.wingAspectRatio);
     state = { ...state, aero: { downwashRad: eps } };
-    loads = computeLoads(airframe, k, state, air, NO_GROUND);
+    loads = computeLoads(airframe, k, state, air, NO_GROUND, NO_CONTACT_STEP);
   }
   const weight = setup.massKg * G0;
   const f = { x: loads.forceWorld.x, y: loads.forceWorld.y - weight, z: loads.forceWorld.z };

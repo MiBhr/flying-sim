@@ -60,7 +60,7 @@ In an existing clone without the submodule: `git submodule update --init`.
 | - / =, mouse wheel | zoom out / in (orbit camera) |
 | J L I K, mouse drag | look around (cockpit and free camera) |
 | H | look straight ahead (cockpit camera) |
-| V | force and moment vectors on the aircraft, on / off |
+| V | force and moment vectors: main (weight, total, airflow, moments) → every source from 3 % of the weight → off |
 | PgUp / PgDn | seat up / down, ±10 cm (cockpit camera) |
 
 ## Licence and distribution

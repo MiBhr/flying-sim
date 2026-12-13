@@ -22,6 +22,7 @@ const SPEED: Record<FlyingId, number> = { fokker_d7: 50, pzl_los: 70 };
 const DEG = Math.PI / 180;
 const G = 9.80665;
 const ground = flatGround(0);
+const STEP = { dtS: 1 / 60, gravity: { x: 0, y: -9.81, z: 0 } };
 const air = isa(0);
 
 /** Body = world (identity rotation), high above the ground, moving at `speed` with α and β. */
@@ -47,7 +48,7 @@ describe.each(['fokker_d7', 'pzl_los'] as const)('static stability of %s', (id) 
   const airframe = AIRFRAMES[id];
   const state = initialState(airframe, 'ground');
   const v = SPEED[id];
-  const torque = (k: Kinematics) => computeLoads(airframe, k, state, air, ground).torqueWorld;
+  const torque = (k: Kinematics) => computeLoads(airframe, k, state, air, ground, STEP).torqueWorld;
   const scale = airframe.massKg * G * airframe.fsim.dimensions.spanM;
 
   it('symmetric flight: no rolling or yawing moment', () => {
@@ -75,7 +76,7 @@ describe.each(['fokker_d7', 'pzl_los'] as const)('static stability of %s', (id) 
   });
 
   it('at rest above the ground: every load finite (Review Focus 1)', () => {
-    const loads = computeLoads(airframe, kinematics(0, 0, 0), state, air, ground);
+    const loads = computeLoads(airframe, kinematics(0, 0, 0), state, air, ground, STEP);
     for (const vec of [loads.forceWorld, loads.torqueWorld, loads.rotorMomentumWorld]) {
       expect(Number.isFinite(vec.x + vec.y + vec.z)).toBe(true);
     }
@@ -83,7 +84,8 @@ describe.each(['fokker_d7', 'pzl_los'] as const)('static stability of %s', (id) 
   });
 
   it('lift balances roughly the weight at a sensible α', () => {
-    const lift = computeLoads(airframe, kinematics(v, 4 * DEG, 0), state, air, ground).forceWorld.y;
+    const lift = computeLoads(airframe, kinematics(v, 4 * DEG, 0), state, air, ground, STEP)
+      .forceWorld.y;
     expect(lift).toBeGreaterThan(0.3 * airframe.massKg * G);
   });
 });

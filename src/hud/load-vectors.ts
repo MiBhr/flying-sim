@@ -137,6 +137,30 @@ export function loadArrows(
   return arrows;
 }
 
+/** What key V shows: nothing, the main arrows (weight, total, airflow; and the moments), or every source too. */
+export type VectorMode = 'off' | 'main' | 'all';
+
+export function nextVectorMode(mode: VectorMode): VectorMode {
+  return mode === 'off' ? 'main' : mode === 'main' ? 'all' : 'off';
+}
+
+const MAIN_IDS: ReadonlySet<string> = new Set(['weight', 'total', 'airflow']);
+/** A source's arrow is drawn from this share of the weight; smaller ones stay in the table. */
+const SOURCE_SHARE = 0.03;
+
+export function shownArrows(
+  arrows: readonly LoadArrow[],
+  mode: VectorMode,
+  weightN: number,
+): LoadArrow[] {
+  if (mode === 'off') {
+    return [];
+  }
+  return arrows.filter(
+    (a) => MAIN_IDS.has(a.id) || (mode === 'all' && a.magnitudeN >= SOURCE_SHARE * weightN),
+  );
+}
+
 export interface MomentArc {
   readonly axis: 'roll' | 'pitch' | 'yaw';
   readonly label: string;

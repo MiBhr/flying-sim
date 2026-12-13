@@ -9,15 +9,11 @@ import { initialCockpit, updateCockpit } from './cockpit.js';
 import type { PilotCommands } from './commands.js';
 import { bodyForce } from './elements/body.js';
 import { gearLegForce } from './elements/gear-leg.js';
-import {
-  hullContactForce,
-  hullDamping,
-  hullSkipSet,
-  hullStiffness,
-} from './elements/hull-contact.js';
+import { hullContactForce, hullSkipSet } from './elements/hull-contact.js';
 import { inSlipstream, slipstreamVelocity, swirlVelocity } from './elements/propeller.js';
 import { stripAlpha, stripForce, stripMoment } from './elements/strip.js';
 import type { GroundFn } from './ground.js';
+import { angularAccelerationWorld } from './inertia.js';
 import {
   bodyToWorld,
   vec3Cross,
@@ -48,6 +44,12 @@ export interface Contact {
   readonly normalSpeedMs: number;
   /** Gear leg: its normal force over its ultimate load (1 or more: it breaks). */
   readonly overload?: number;
+}
+
+/** The physics step the loads are applied over: the hull contact is solved for it (spec §6.9). */
+export interface LoadStep {
+  readonly dtS: number;
+  readonly gravity: Vec3;
 }
 
 export interface Loads {
@@ -151,6 +153,7 @@ export function computeLoads(
   s: AircraftStateData,
   air: Air,
   ground: GroundFn,
+  step: LoadStep,
 ): Loads {
   const m = bodyMotion(k);
   const rho = air.densityKgM3;
@@ -290,15 +293,32 @@ export function computeLoads(
     }
   }
 
-  // hull points: only from a valid colliders file (spec §6.9: the current exports are not)
+  // hull points: only from a valid colliders file (spec §6.9: the current exports are not). Solved
+  // last, against the step's velocities under every other load, so the contact sees them all.
   if (airframe.hullValid) {
+    const dt = step.dtS;
+    const accel = angularAccelerationWorld(
+      airframe.inertiaBody,
+      k.rotation,
+      torqueWorld,
+      k.angularVelocity,
+      bodyToWorld(k.rotation, rotor),
+    );
     const hull = hullContactForce(
       airframe.hull,
       k,
       ground,
       gear.mode === 'down_locked' ? hullSkipSet(airframe) : new Set(),
-      hullStiffness(airframe.massKg),
-      hullDamping(airframe.massKg),
+      {
+        dtS: dt,
+        massKg: airframe.massKg,
+        inertiaBody: airframe.inertiaBody,
+        velocity: vec3Add(
+          k.velocity,
+          vec3Scale(vec3Add(step.gravity, vec3Scale(forceWorld, 1 / airframe.massKg)), dt),
+        ),
+        angularVelocity: vec3Add(k.angularVelocity, vec3Scale(accel, dt)),
+      },
     );
     forceWorld = vec3Add(forceWorld, hull.forceWorld);
     torqueWorld = vec3Add(torqueWorld, hull.torqueWorld);

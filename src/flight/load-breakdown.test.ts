@@ -28,7 +28,13 @@ async function loadsAfter(start: 'air' | 'ground', seconds: number) {
   );
   f.step(seconds);
   const k = f.kinematics();
-  return { k, loads: computeLoads(f.airframe, k, f.state(), isa(k.position.y), flatGround(0)) };
+  return {
+    k,
+    loads: computeLoads(f.airframe, k, f.state(), isa(k.position.y), flatGround(0), {
+      dtS: 1 / 60,
+      gravity: { x: 0, y: -9.81, z: 0 },
+    }),
+  };
 }
 
 describe('load breakdown (HUD telemetry)', () => {

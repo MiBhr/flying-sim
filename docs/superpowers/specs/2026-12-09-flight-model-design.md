@@ -354,6 +354,16 @@ a reason to widen the range.
   scrapes and belly landings with no special cases. Gear legs keep their own model; hull points
   near a gear contact point (within the wheel radius) are skipped while that leg is down, so the
   wheels, not the hull, carry the aircraft.
+  *Amended 2026-12-13 (owner):* the hull points are solved at velocity level instead, as
+  rigid-body engines do (sequential impulses, as in Bullet): against the step's velocities under
+  every other load and gravity, each point's normal impulse keeps it out of the ground (never
+  pulling, with a Baumgarte push out of any penetration beyond 5 mm, and speculative contact for
+  points about to land), and its friction impulse stays within μ = 0.5 of it, each with the point's
+  own effective mass; the impulses reach USF as force and torque over the step. The spring-damper
+  matched Bullet 3.2.7 only at 480 Hz; at 60 Hz the points far from the centre of mass diverged
+  and flung the aircraft up. The solver matches Bullet at 60 Hz (slides, nose-overs, a 1 m drop,
+  a wingtip strike; `hull-contact.test.ts`). A hull contact is reported (for the crash check
+  below) where its normal impulse is not zero, with the point's normal speed before the step.
 - **Crash**: the flight ends when
   - a hull point (not a gear leg) hits the ground with a normal speed above
     `crash.airframe_impact_ms` (default 2 m/s), or

@@ -54,4 +54,16 @@ describe('controlsView (stick seen from above: forward is up, right is right)', 
     expect(controlsView({ ...COCKPIT, trim: 0.25 }, true).trim).toBe(0.25);
     expect(controlsView({ ...COCKPIT, trim: 0.25 }, false).trim).toBeUndefined();
   });
+
+  it('each indicator has its own text', () => {
+    const c = controlsView({ ...COCKPIT, pedals: -0.4, throttle: [0.75, 0.5], trim: -0.3 }, true);
+    expect(c.pedalsText).toBe('left 40 %');
+    expect(c.throttleText).toBe('75 % · 50 %');
+    expect(c.trimText).toBe('nose down 30 %');
+    const centred = controlsView(COCKPIT, true);
+    expect(centred.pedalsText).toBe('centred');
+    expect(centred.throttleText).toBe('0 %');
+    expect(centred.trimText).toBe('neutral');
+    expect(controlsView(COCKPIT, false).trimText).toBeUndefined();
+  });
 });

@@ -1,28 +1,50 @@
-// Airframe–ground contact (spec §6.9): every `COL_Hull` point below the ground gets a stiff
-// spring-damper along the ground normal plus sliding friction. Nose-overs, wingtip strikes,
-// tail scrapes and belly landings need no special cases.
+// Airframe–ground contact (spec §6.9): every `COL_Hull` point at or near the ground is a contact
+// solved at velocity level, as rigid-body engines do (sequential impulses, e.g. Bullet): the
+// normal impulse stops the point going into the ground and never pulls, friction is held within
+// the Coulomb cone (μ = 0.5), and each point uses its own effective mass, so a wingtip or the
+// nose, which the aircraft turns about its centre of mass, is as stable as a wheel at 60 Hz.
+// Nose-overs, wingtip strikes, tail scrapes and belly landings need no special cases.
+//
+// A spring-damper per point, which this replaces, matched Bullet only at 480 Hz: at 60 Hz the
+// points far from the centre of mass (effective mass ~36 kg at a D.VII wingtip, against the third
+// of the mass the spring was sized for) made it diverge and fling the aircraft into the air.
 
-import { VEC3_ZERO, type Vec3, vec3Add } from '@usf/core';
+import { type Vec3, vec3Add } from '@usf/core';
 import type { Airframe } from '../airframe.js';
 import type { GroundFn } from '../ground.js';
-import { bodyToWorld, vec3Cross, vec3Dot, vec3Length, vec3Sub } from '../math.js';
+import {
+  bodyToWorld,
+  type Mat3,
+  mat3FromQuat,
+  mat3Inverse,
+  mat3Mul,
+  mat3MulVec3,
+  mat3Transpose,
+  vec3Cross,
+  vec3Dot,
+  vec3Length,
+  vec3Normalize,
+  vec3Scale,
+  vec3Sub,
+} from '../math.js';
 import type { Contact, Kinematics } from '../model.js';
 
-const SLIDING_MU = 0.5;
-const STICTION_SPEED_MS = 0.05;
-const G0 = 9.80665;
-/** The full weight on three points sinks this far. */
-const SINK_ON_THREE_POINTS_M = 0.03;
-const DAMPING_RATIO = 0.6;
+const FRICTION_MU = 0.5;
+const ITERATIONS = 20;
+/** Share of the penetration removed per step (Baumgarte), beyond the allowed slop. */
+const BAUMGARTE = 0.2;
+const SLOP_M = 0.005;
+/** Points this close above the ground take part (speculative contact), besides the reach of the step. */
+const SPECULATIVE_M = 0.01;
 
-/** Spring stiffness per hull point, N/m. */
-export function hullStiffness(massKg: number): number {
-  return (massKg * G0) / (3 * SINK_ON_THREE_POINTS_M);
-}
-
-/** Damping per hull point, N·s/m: ratio 0.6 for a third of the mass on one point. */
-export function hullDamping(massKg: number): number {
-  return 2 * DAMPING_RATIO * Math.sqrt((hullStiffness(massKg) * massKg) / 3);
+/** One step of the rigid body, for the contact solver. */
+export interface HullStep {
+  readonly dtS: number;
+  readonly massKg: number;
+  readonly inertiaBody: Mat3;
+  /** World velocities at the end of the step under every load but the hull contact (gravity included). */
+  readonly velocity: Vec3;
+  readonly angularVelocity: Vec3;
 }
 
 const skipCache = new WeakMap<Airframe, ReadonlySet<number>>();
@@ -46,17 +68,50 @@ export function hullSkipSet(airframe: Airframe): ReadonlySet<number> {
   return set;
 }
 
+interface Point {
+  readonly index: number;
+  readonly arm: Vec3;
+  readonly n: Vec3;
+  readonly t1: Vec3;
+  readonly t2: Vec3;
+  readonly kn: number;
+  readonly kt1: number;
+  readonly kt2: number;
+  /** Normal velocity the contact allows: away from the ground out of a penetration, or up to the gap. */
+  readonly target: number;
+  readonly approachMs: number;
+  jn: number;
+  jt1: number;
+  jt2: number;
+}
+
+function tangent(n: Vec3): Vec3 {
+  const a = Math.abs(n.x) < 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+  return vec3Normalize(vec3Cross(n, a));
+}
+
+/** The contact impulses of the step, handed over as the force and torque that apply them in `dtS`. */
 export function hullContactForce(
   points: readonly Vec3[],
   k: Kinematics,
   ground: GroundFn,
   skip: ReadonlySet<number>,
-  stiffness: number,
-  damping: number,
+  step: HullStep,
 ): { forceWorld: Vec3; torqueWorld: Vec3; contacts: readonly Contact[] } {
-  let force: Vec3 = VEC3_ZERO;
-  let torque: Vec3 = VEC3_ZERO;
-  const contacts: Contact[] = [];
+  const r = mat3FromQuat(k.rotation);
+  const invI = mat3Mul(mat3Mul(r, mat3Inverse(step.inertiaBody)), mat3Transpose(r));
+  const invM = 1 / step.massKg;
+  const dt = step.dtS;
+  const effective = (arm: Vec3, d: Vec3) => {
+    const w = mat3MulVec3(invI, vec3Cross(arm, d));
+    return 1 / (invM + vec3Dot(d, vec3Cross(w, arm)));
+  };
+
+  let v = step.velocity;
+  let w = step.angularVelocity;
+  const pointVelocity = (arm: Vec3) => vec3Add(v, vec3Cross(w, arm));
+
+  const active: Point[] = [];
   points.forEach((p, index) => {
     if (skip.has(index)) {
       return;
@@ -66,24 +121,75 @@ export function hullContactForce(
     const g = ground(pos.x, pos.z);
     const n = g.normal;
     const depth = (g.heightM - pos.y) * n.y;
-    if (depth <= 0) {
+    const reach = SPECULATIVE_M + Math.max(0, -vec3Dot(pointVelocity(arm), n)) * dt;
+    if (depth <= -reach) {
       return;
     }
-    const vel = vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm));
-    const vn = vec3Dot(vel, n);
-    const normal = Math.max(0, stiffness * depth - damping * vn);
-    const vt = { x: vel.x - vn * n.x, y: vel.y - vn * n.y, z: vel.z - vn * n.z };
-    const speed = vec3Length(vt);
-    const kf =
-      speed > 0 ? (-SLIDING_MU * normal * Math.min(1, speed / STICTION_SPEED_MS)) / speed : 0;
-    const f = {
-      x: normal * n.x + kf * vt.x,
-      y: normal * n.y + kf * vt.y,
-      z: normal * n.z + kf * vt.z,
-    };
-    force = vec3Add(force, f);
-    torque = vec3Add(torque, vec3Cross(arm, f));
-    contacts.push({ kind: 'hull', index, normalSpeedMs: vn });
+    const t1 = tangent(n);
+    const t2 = vec3Cross(n, t1);
+    const now = vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm));
+    active.push({
+      index,
+      arm,
+      n,
+      t1,
+      t2,
+      kn: effective(arm, n),
+      kt1: effective(arm, t1),
+      kt2: effective(arm, t2),
+      target: depth > 0 ? (BAUMGARTE * Math.max(0, depth - SLOP_M)) / dt : depth / dt,
+      approachMs: vec3Dot(now, n),
+      jn: 0,
+      jt1: 0,
+      jt2: 0,
+    });
   });
-  return { forceWorld: force, torqueWorld: torque, contacts };
+
+  let impulse: Vec3 = { x: 0, y: 0, z: 0 };
+  let angular: Vec3 = { x: 0, y: 0, z: 0 };
+  const apply = (arm: Vec3, p: Vec3) => {
+    v = vec3Add(v, vec3Scale(p, invM));
+    w = vec3Add(w, mat3MulVec3(invI, vec3Cross(arm, p)));
+    impulse = vec3Add(impulse, p);
+    angular = vec3Add(angular, vec3Cross(arm, p));
+  };
+
+  for (let it = 0; it < ITERATIONS && active.length > 0; it++) {
+    for (const c of active) {
+      // normal: push, never pull
+      const vn = vec3Dot(pointVelocity(c.arm), c.n);
+      const jn = Math.max(0, c.jn + (c.target - vn) * c.kn);
+      const dn = jn - c.jn;
+      c.jn = jn;
+      if (dn !== 0) {
+        apply(c.arm, vec3Scale(c.n, dn));
+      }
+      // friction: stop the sliding, within the cone μ·jn
+      const vp = pointVelocity(c.arm);
+      let a1 = c.jt1 - vec3Dot(vp, c.t1) * c.kt1;
+      let a2 = c.jt2 - vec3Dot(vp, c.t2) * c.kt2;
+      const limit = FRICTION_MU * c.jn;
+      const mag = Math.hypot(a1, a2);
+      if (mag > limit) {
+        a1 *= limit / mag;
+        a2 *= limit / mag;
+      }
+      const d1 = a1 - c.jt1;
+      const d2 = a2 - c.jt2;
+      c.jt1 = a1;
+      c.jt2 = a2;
+      if (d1 !== 0 || d2 !== 0) {
+        apply(c.arm, vec3Add(vec3Scale(c.t1, d1), vec3Scale(c.t2, d2)));
+      }
+    }
+  }
+
+  const contacts: Contact[] = active
+    .filter((c) => c.jn > 0)
+    .map((c): Contact => ({ kind: 'hull', index: c.index, normalSpeedMs: c.approachMs }));
+  return {
+    forceWorld: vec3Scale(impulse, 1 / dt),
+    torqueWorld: vec3Scale(angular, 1 / dt),
+    contacts,
+  };
 }

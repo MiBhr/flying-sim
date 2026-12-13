@@ -87,7 +87,13 @@ function flightSystems(): System[] {
   if (airframe === undefined || start === undefined) {
     return [];
   }
-  const flight = createFlightSystem({ entity: scene.craft, airframe, ground, start });
+  const flight = createFlightSystem({
+    entity: scene.craft,
+    airframe,
+    ground,
+    start,
+    gravity: GRAVITY,
+  });
   return [
     flight,
     createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),

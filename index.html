@@ -79,13 +79,19 @@
       }
       .controls-panel {
         position: absolute;
-        bottom: 8px;
+        /* above the star data credits, which must stay visible */
+        bottom: 72px;
         left: 8px;
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+        pointer-events: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .controls-card {
         padding: 4px 8px 6px;
         border-radius: 4px;
         background: rgba(31, 33, 36, 0.7);
-        pointer-events: none;
-        font-variant-numeric: tabular-nums;
       }
       .controls-title {
         font-weight: 600;

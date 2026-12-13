@@ -2,7 +2,7 @@
 // aircraft's state into the `Forces` the USF physics integrates; the status system, after the
 // physics, derives flying / on_ground / crashed from the contacts of the step.
 
-import { quatFromAxisAngle, VEC3_ZERO } from '@usf/core';
+import { quatFromAxisAngle, VEC3_ZERO, type Vec3 } from '@usf/core';
 import { Forces, RigidBody } from '@usf/physics';
 import type { System } from '@usf/runtime';
 import { type Entity, LocalTransform, type World } from '@usf/world';
@@ -113,6 +113,8 @@ export function createFlightSystem(o: {
   readonly airframe: Airframe;
   readonly ground: GroundFn;
   readonly start: StartSpec;
+  /** The physics system's gravity: the hull contact is solved against it (spec §6.9). */
+  readonly gravity: Vec3;
   readonly filters?: readonly CommandFilter[];
 }): FlightSystem {
   const { entity, airframe, ground } = o;
@@ -151,9 +153,10 @@ export function createFlightSystem(o: {
         angularVelocity: body.angularVelocity,
       };
       const air = isa(t.position.y);
-      const before = lastLoads ?? computeLoads(airframe, k, state, air, ground);
+      const step = { dtS: dt, gravity: o.gravity };
+      const before = lastLoads ?? computeLoads(airframe, k, state, air, ground, step);
       const next = advance(airframe, state, commands, k, before, air, dt);
-      const loads = computeLoads(airframe, k, next, air, ground);
+      const loads = computeLoads(airframe, k, next, air, ground, step);
       lastLoads = loads;
       contacts = loads.contacts;
       forces.force = loads.forceWorld;
