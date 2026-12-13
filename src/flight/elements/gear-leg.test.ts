@@ -2,7 +2,7 @@ import { QUAT_IDENTITY } from '@usf/core';
 import { describe, expect, it } from 'vitest';
 import { loadAirframe } from '../airframes.test-helpers.js';
 import { flatGround } from '../ground.js';
-import { gearLegForce } from './gear-leg.js';
+import { gearLegForce, landingLoadN } from './gear-leg.js';
 
 const D7 = await loadAirframe('fokker_d7');
 const G = 9.80665;
@@ -59,9 +59,10 @@ describe('gear legs of fokker_d7', () => {
   });
 
   it('beyond full travel: bottomed, stiffer', () => {
+    const depth = leg.travelM + 0.02;
     const r = gearLegForce(
       leg,
-      { x: 0, y: -0.08, z: 0 },
+      { x: 0, y: -depth, z: 0 },
       QUAT_IDENTITY,
       { x: 0, y: 0, z: 0 },
       ground,
@@ -69,7 +70,7 @@ describe('gear legs of fokker_d7', () => {
       0,
     );
     expect(r.bottomed).toBe(true);
-    expect(r.forceWorld.y).toBeGreaterThan(leg.stiffnessNm * 0.08);
+    expect(r.forceWorld.y).toBeGreaterThan(leg.stiffnessNm * depth);
   });
 
   it('rolling forward: small resistance against the motion; sinking adds damping', () => {
@@ -129,5 +130,45 @@ describe('gear legs of fokker_d7', () => {
     expect(along.forceWorld.z / n).toBeCloseTo(0.4, 6);
     expect(Math.abs(along.forceWorld.x)).toBeLessThan(1e-9);
     expect(-across.forceWorld.x / across.forceWorld.y).toBeCloseTo(1.0, 6);
+  });
+});
+
+describe('landing load and ultimate load', () => {
+  it('the peak force of a touchdown grows with the sink speed', () => {
+    for (const leg of D7.legs) {
+      expect(landingLoadN(leg, 1)).toBeGreaterThan(leg.staticLoadN);
+      expect(landingLoadN(leg, 2)).toBeGreaterThan(landingLoadN(leg, 1));
+      expect(landingLoadN(leg, 4)).toBeGreaterThan(landingLoadN(leg, 3));
+    }
+  });
+
+  it('each leg breaks at 1.5 × the load of a touchdown at the design sink speed (3 m/s)', () => {
+    for (const leg of D7.legs) {
+      expect(leg.ultimateLoadN).toBeCloseTo(1.5 * landingLoadN(leg, 3), 6);
+    }
+  });
+
+  it('the design sink speed comes from the flight data when given', async () => {
+    const soft = await loadAirframe('fokker_d7', (d) => ({ ...d, crash: { gearSinkMs: 2 } }));
+    const leg = soft.legs[0];
+    if (leg === undefined) {
+      throw new Error('no leg');
+    }
+    expect(leg.ultimateLoadN).toBeCloseTo(1.5 * landingLoadN(leg, 2), 6);
+  });
+});
+
+describe('travel: strut and tyre', () => {
+  it('a wheel travels its strut travel plus its tyre deflection (15 % of the wheel radius)', () => {
+    for (const leg of D7.legs) {
+      const tyre = leg.fsim.kind === 'skid' ? 0 : 0.15 * leg.fsim.radiusM;
+      expect(leg.travelM).toBeCloseTo(leg.fsim.strutTravelM + tyre, 9);
+    }
+  });
+
+  it('the static load compresses each leg to half its travel', () => {
+    for (const leg of D7.legs) {
+      expect(leg.staticLoadN / leg.stiffnessNm).toBeCloseTo(0.5 * leg.travelM, 9);
+    }
   });
 });

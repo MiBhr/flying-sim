@@ -38,6 +38,8 @@ import { fetchAircraftFiles } from './flight/load.js';
 import { AircraftState, type FlightStatus } from './flight/state.js';
 import { airStart, createFlightSystem, createStatusSystem, groundStart } from './flight/system.js';
 import { EnginePanel } from './hud/engine-panel.js';
+import { LoadVectors } from './hud/load-vectors-renderer.js';
+import { TelemetryPanel } from './hud/telemetry-panel.js';
 import { INPUT_MAP } from './input-map.js';
 import { createCraftOrbitCamera } from './orbit-camera.js';
 import { createPointFollowCamera, type PointFollowCamera } from './point-follow-camera.js';
@@ -195,10 +197,34 @@ const cockpitCamera = createCockpitCamera(
 );
 // No camera ever goes below the terrain.
 const cameras = keepAboveGround(createCameras(scene, followCamera, cockpitCamera), GROUND_LEVEL);
-const renderers = createRenderers(aircraft, {
-  onFollowCameraPoint: (offset) => followCamera.setOffset(offset),
-  onCockpitPoints: (points) => cockpitCamera.setPoints(points),
-});
+// Force and moment vectors on the aircraft (key V), sized by its wing span.
+const spanM =
+  airframe === undefined
+    ? 0
+    : 2 *
+      Math.max(...airframe.strips.filter((s) => s.kind === 'wing').map((s) => Math.abs(s.point.x)));
+// each engine's thrust arrow at its propeller hub (on the same line of action)
+const propellerHubs = Object.fromEntries(
+  (airframe?.engines ?? []).map((e) => [`engine_${e.index + 1}`, e.thrustPoint]),
+);
+const renderers = createRenderers(
+  aircraft,
+  {
+    onFollowCameraPoint: (offset) => followCamera.setOffset(offset),
+    onCockpitPoints: (points) => cockpitCamera.setPoints(points),
+  },
+  airframe === undefined
+    ? undefined
+    : ({ entity }) => (
+        <LoadVectors
+          entity={entity}
+          spanM={spanM}
+          anchors={propellerHubs}
+          gravity={GRAVITY}
+          input={frameInput}
+        />
+      ),
+);
 preloadAssets(ASSETS, Object.keys(ASSETS));
 
 /** Aircraft picker: choosing another aircraft reloads the page with it in the address. */
@@ -272,6 +298,7 @@ createRoot(container).render(
       <AircraftPicker current={aircraft} />
       <StatusLine craft={scene.craft} />
       {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}
+      {airframe === undefined ? null : <TelemetryPanel craft={scene.craft} gravity={GRAVITY} />}
       <p className="credits">{BRIGHT_STARS.licence}</p>
     </UsfProvider>
   </StrictMode>,

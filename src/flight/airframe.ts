@@ -88,10 +88,20 @@ export interface GearLegElement {
   readonly fsim: FsimGearLeg;
   readonly contact: Vec3;
   readonly staticLoadN: number;
+  /**
+   * Travel along the ground normal before the hard stop, m: the strut's travel plus the tyre's
+   * deflection, acting as one spring.
+   */
+  readonly travelM: number;
   /** One of the main pair (the others: nose or tail leg). */
   readonly isMain: boolean;
   readonly stiffnessNm: number;
   readonly dampingNsm: number;
+  /**
+   * Normal force at which the leg breaks, N: 1.5 × its peak load in a touchdown at the design sink
+   * speed (spec §6.9).
+   */
+  readonly ultimateLoadN: number;
   /**
    * Largest friction force per m/s of sliding, N·s/m: the low-speed friction gradient that the
    * explicit 1/60 s step integrates without oscillating (spec §6.7).

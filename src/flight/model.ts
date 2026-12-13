@@ -46,8 +46,7 @@ export interface Contact {
   readonly index: number;
   /** Velocity along the ground normal, m/s (negative: sinking). */
   readonly normalSpeedMs: number;
-  readonly bottomed?: boolean;
-  /** Leg load over its static load. */
+  /** Gear leg: its normal force over its ultimate load (1 or more: it breaks). */
   readonly overload?: number;
 }
 
@@ -161,9 +160,21 @@ export function computeLoads(
 
   let force: Vec3 = VEC3_ZERO;
   let torque: Vec3 = VEC3_ZERO;
-  const add = (f: Vec3, at: Vec3) => {
+  // the same loads by source, body frame (HUD telemetry)
+  const sources = new Map<string, { force: Vec3; torque: Vec3 }>();
+  const credit = (id: string, f: Vec3, t: Vec3) => {
+    const c = sources.get(id) ?? { force: VEC3_ZERO, torque: VEC3_ZERO };
+    sources.set(id, { force: vec3Add(c.force, f), torque: vec3Add(c.torque, t) });
+  };
+  const add = (id: string, f: Vec3, at: Vec3) => {
+    const t = vec3Cross(at, f);
     force = vec3Add(force, f);
-    torque = vec3Add(torque, vec3Cross(at, f));
+    torque = vec3Add(torque, t);
+    credit(id, f, t);
+  };
+  const addTorque = (id: string, t: Vec3) => {
+    torque = vec3Add(torque, t);
+    credit(id, VEC3_ZERO, t);
   };
 
   // slipstream increment of each engine (far wake), from the thrust of the last step
@@ -220,8 +231,8 @@ export function computeLoads(
       }
     }
     const f = stripForce(strip, v, rho, deflections, slatOpening(airframe, strip, v));
-    add(f, strip.point);
-    torque = vec3Add(torque, stripMoment(strip, v, rho));
+    add(strip.kind, f, strip.point);
+    addTorque(strip.kind, stripMoment(strip, v, rho));
     if (strip.kind === 'wing') {
       wingLift += vec3Dot(f, liftDir);
     }
@@ -230,7 +241,7 @@ export function computeLoads(
   for (const body of airframe.bodies) {
     const v = vec3Add(m.velocityBody, vec3Cross(m.omegaBody, body.point));
     const f = bodyForce(body, v, rho);
-    add(body.gearTag ? vec3Scale(f, gear.extension) : f, body.point);
+    add('body', body.gearTag ? vec3Scale(f, gear.extension) : f, body.point);
   }
 
   const ctx = subsystemContext(s, m, k, air, outputs);
@@ -241,9 +252,9 @@ export function computeLoads(
       continue;
     }
     for (const load of sub.loads?.(state, ctx) ?? []) {
-      add(load.force, load.point);
+      add(sub.id, load.force, load.point);
       if (load.torque) {
-        torque = vec3Add(torque, load.torque);
+        addTorque(sub.id, load.torque);
       }
     }
     if (sub.rotorMomentumBody) {
@@ -264,15 +275,16 @@ export function computeLoads(
       const steer = leg.steering ? s.cockpit.pedals * MAX_STEER_RAD : 0;
       const r = gearLegForce(leg, pos, k.rotation, vel, ground, s.cockpit.brakes, steer);
       if (r.compressionM > 0) {
+        const legTorque = vec3Cross(arm, r.forceWorld);
         forceWorld = vec3Add(forceWorld, r.forceWorld);
-        torqueWorld = vec3Add(torqueWorld, vec3Cross(arm, r.forceWorld));
+        torqueWorld = vec3Add(torqueWorld, legTorque);
+        credit('gear', worldToBody(k.rotation, r.forceWorld), worldToBody(k.rotation, legTorque));
         compression[leg.index] = r.compressionM;
         contacts.push({
           kind: 'gear',
           index: leg.index,
           normalSpeedMs: r.normalSpeedMs,
-          bottomed: r.bottomed,
-          overload: r.forceWorld.y / leg.staticLoadN,
+          overload: r.normalForceN / leg.ultimateLoadN,
         });
       }
     }
@@ -290,6 +302,13 @@ export function computeLoads(
     );
     forceWorld = vec3Add(forceWorld, hull.forceWorld);
     torqueWorld = vec3Add(torqueWorld, hull.torqueWorld);
+    if (hull.contacts.length > 0) {
+      credit(
+        'hull',
+        worldToBody(k.rotation, hull.forceWorld),
+        worldToBody(k.rotation, hull.torqueWorld),
+      );
+    }
     contacts.push(...hull.contacts);
   }
 
@@ -307,6 +326,7 @@ export function computeLoads(
     deflectionsRad: Object.fromEntries(deflections),
     gearExtension: gear.extension,
     gearCompressionM: compression,
+    loads: [...sources].map(([id, c]) => ({ id, forceBodyN: c.force, torqueBodyNm: c.torque })),
   };
 
   // referred to at least DOWNWASH_MIN_SPEED_MS: near a standstill the propwash alone lifts the wing

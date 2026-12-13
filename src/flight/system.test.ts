@@ -1,7 +1,11 @@
 import { quatRotateVec3, type Vec3 } from '@usf/core';
 import { describe, expect, it } from 'vitest';
+import type { Airframe } from './airframe.js';
+import { flatGround } from './ground.js';
 import { createHeadlessFlight } from './harness.test-helpers.js';
+import { GEAR_DOWN } from './subsystems/gear.js';
 import type { PistonEngineState } from './subsystems/piston-engine.js';
+import { airStart, type StartSpec } from './system.js';
 
 function bankRad(rotation: Parameters<typeof quatRotateVec3>[0]): number {
   const right = quatRotateVec3(rotation, { x: 1, y: 0, z: 0 });
@@ -11,18 +15,21 @@ function bankRad(rotation: Parameters<typeof quatRotateVec3>[0]): number {
 const speed = (v: Vec3) => Math.hypot(v.x, v.y, v.z);
 
 describe('airborne start', () => {
-  it('fokker_d7 hands-off for 30 s: holds height, speed and wings level', async () => {
-    const f = await createHeadlessFlight('fokker_d7', 'air');
-    const k0 = f.kinematics();
-    f.step(30);
-    const k = f.kinematics();
-    expect(Math.abs(k.position.y - k0.position.y)).toBeLessThan(30);
-    expect(Math.abs(speed(k.velocity) - speed(k0.velocity)) / speed(k0.velocity)).toBeLessThan(
-      0.05,
-    );
-    expect(Math.abs(bankRad(k.rotation))).toBeLessThan((5 * Math.PI) / 180);
-    expect(f.state().status.mode).toBe('flying');
-  });
+  it.each(['fokker_d7', 'pzl_los'] as const)(
+    '%s hands-off for 30 s: holds height, speed and wings level',
+    async (id) => {
+      const f = await createHeadlessFlight(id, 'air');
+      const k0 = f.kinematics();
+      f.step(30);
+      const k = f.kinematics();
+      expect(Math.abs(k.position.y - k0.position.y)).toBeLessThan(30);
+      expect(Math.abs(speed(k.velocity) - speed(k0.velocity)) / speed(k0.velocity)).toBeLessThan(
+        0.05,
+      );
+      expect(Math.abs(bankRad(k.rotation))).toBeLessThan((5 * Math.PI) / 180);
+      expect(f.state().status.mode).toBe('flying');
+    },
+  );
 
   it('fokker_d7: stick right for 1 s banks right more than 20°', async () => {
     const f = await createHeadlessFlight('fokker_d7', 'air', (t) => ({
@@ -88,4 +95,52 @@ describe('ground start', () => {
     f.step(3.1);
     expect(f.kinematics().position.y).toBeCloseTo(k0.position.y, 0);
   });
+});
+
+/**
+ * Level flight at the trim speed, gear down, the lowest wheel just touching the ground and the
+ * aircraft sinking at `sinkMs`.
+ */
+function touchdown(sinkMs: number): (airframe: Airframe) => StartSpec {
+  return (airframe) => {
+    const s = airStart(airframe, flatGround(0));
+    const k = s.kinematics;
+    const lowest = Math.min(...airframe.legs.map((l) => quatRotateVec3(k.rotation, l.contact).y));
+    return {
+      ...s,
+      kinematics: {
+        ...k,
+        position: { ...k.position, y: -lowest + 0.005 },
+        velocity: { ...k.velocity, y: -sinkMs },
+      },
+      state: {
+        ...s.state,
+        cockpit: { ...s.state.cockpit, gearLever: 'down' },
+        subsystems: { ...s.state.subsystems, gear: GEAR_DOWN },
+      },
+    };
+  };
+}
+
+describe('touchdown: the gear absorbs a landing, or breaks under the load (spec §6.9)', () => {
+  const idle = () => ({ axes: { throttle: -1 } });
+  it.each([
+    ['fokker_d7', 1.5],
+    ['fokker_d7', 3],
+    ['pzl_los', 1.5],
+    ['pzl_los', 3],
+  ] as const)('%s, wings level at %s m/s sink: lands (it may bounce), no crash', async (id, v) => {
+    const f = await createHeadlessFlight(id, touchdown(v), idle);
+    f.step(3);
+    expect(f.state().status.mode).not.toBe('crashed');
+  });
+
+  it.each(['fokker_d7', 'pzl_los'] as const)(
+    '%s, wings level at 4.5 m/s sink: the gear breaks',
+    async (id) => {
+      const f = await createHeadlessFlight(id, touchdown(4.5), idle);
+      f.step(3);
+      expect(f.state().status).toEqual({ mode: 'crashed', reason: 'gear_overload' });
+    },
+  );
 });

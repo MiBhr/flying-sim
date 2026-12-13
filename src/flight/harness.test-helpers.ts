@@ -18,6 +18,7 @@ import {
   createFlightSystem,
   createStatusSystem,
   groundStart,
+  type StartSpec,
 } from './system.js';
 
 export interface FakeInput {
@@ -47,13 +48,19 @@ export interface HeadlessFlight {
 
 export async function createHeadlessFlight(
   id: FlyingId,
-  start: 'air' | 'ground',
+  /** A named start, or a start built from the airframe (e.g. just above the ground, sinking). */
+  start: 'air' | 'ground' | ((airframe: Airframe) => StartSpec),
   script: (t: number) => FakeInput = () => ({}),
   change?: (data: AircraftFlightData) => AircraftFlightData,
 ): Promise<HeadlessFlight> {
   const airframe = await loadAirframe(id, change);
   const ground = flatGround(0);
-  const spec = start === 'air' ? airStart(airframe, ground) : groundStart(airframe, ground);
+  const spec =
+    typeof start === 'function'
+      ? start(airframe)
+      : start === 'air'
+        ? airStart(airframe, ground)
+        : groundStart(airframe, ground);
   const world = createWorld();
   const entity = world.createEntity();
   world.add(entity, LocalTransform);

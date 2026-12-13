@@ -65,8 +65,10 @@ export const INPUT_MAP: InputMap = {
     dragX: { type: 'axis', bindings: [{ control: 'mouse/deltaX' }] },
     dragY: { type: 'axis', bindings: [{ control: 'mouse/deltaY' }] },
     dragHold: { type: 'button', bindings: [{ control: 'mouse/button0' }] },
-    // cockpit camera: look straight ahead again
-    lookCenter: { type: 'button', bindings: [{ control: 'keyboard/KeyV' }] },
+    // cockpit camera: look straight ahead again (H: head)
+    lookCenter: { type: 'button', bindings: [{ control: 'keyboard/KeyH' }] },
+    // force and moment vectors on the aircraft, on / off
+    vectors: { type: 'button', bindings: [{ control: 'keyboard/KeyV' }] },
     // cockpit camera: seat up (PgUp) / down (PgDn)
     seatHeight: {
       type: 'axis',

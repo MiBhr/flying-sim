@@ -1,7 +1,9 @@
 // What the engine panel shows, per engine, from the aircraft's state (pure: no rendering).
 
 import type { Airframe } from '../flight/airframe.js';
+import type { CockpitControls } from '../flight/cockpit.js';
 import type { AircraftStateData, FlightOutputs } from '../flight/state.js';
+import { GEAR_DOWN, type GearState } from '../flight/subsystems/gear.js';
 import type { PistonEngineState } from '../flight/subsystems/piston-engine.js';
 
 export interface EngineRow {
@@ -43,4 +45,34 @@ export function speedReadout(outputs: FlightOutputs): string {
 /** Altitude of the centre of mass above sea level, m. */
 export function altitudeReadout(outputs: FlightOutputs): string {
   return `${Math.round(outputs.altitudeM)} m`;
+}
+
+/**
+ * The wheel brakes: the parking brake (set on a ground start, released by the brake key), held or
+ * off; undefined for aircraft without brakes.
+ */
+export function brakesReadout(airframe: Airframe, cockpit: CockpitControls): string | undefined {
+  if (!airframe.data.gear.brakes) {
+    return undefined;
+  }
+  if (cockpit.parkingBrake) {
+    return 'PARKING — press B';
+  }
+  return cockpit.brakes > 0 ? 'ON' : 'off';
+}
+
+/** The retractable gear: up (with the key that lowers it), down, or moving; undefined if fixed. */
+export function gearReadout(airframe: Airframe, state: AircraftStateData): string | undefined {
+  if (!airframe.fsim.gear.retractable) {
+    return undefined;
+  }
+  const gear = (state.subsystems.gear as GearState | undefined) ?? GEAR_DOWN;
+  switch (gear.mode) {
+    case 'up_locked':
+      return 'UP — press G';
+    case 'down_locked':
+      return 'DOWN';
+    default:
+      return `${gear.mode} ${Math.round(gear.extension * 100)} %`;
+  }
 }

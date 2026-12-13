@@ -85,10 +85,27 @@ export function assetsFor(aircraft: AircraftId): AssetManifest {
   return { [m.assetId]: m.asset };
 }
 
-export function createRenderers(aircraft: AircraftId, hooks: RendererHooks): RendererRegistry {
+/** The aircraft's model, and over it in the same frame `Overlay` (e.g. the force vectors). */
+function withOverlay(Model: RendererComponent, Overlay: RendererComponent): RendererComponent {
+  return function CraftWithOverlay(props: RendererProps): ReactNode {
+    return (
+      <>
+        <Model {...props} />
+        <Overlay {...props} />
+      </>
+    );
+  };
+}
+
+export function createRenderers(
+  aircraft: AircraftId,
+  hooks: RendererHooks,
+  craftOverlay?: RendererComponent,
+): RendererRegistry {
+  const model = AIRCRAFT_MODULES[aircraft].create(hooks);
   return {
     ground: BoxRenderer,
     runway: RunwayRenderer,
-    craft: AIRCRAFT_MODULES[aircraft].create(hooks),
+    craft: craftOverlay === undefined ? model : withOverlay(model, craftOverlay),
   };
 }

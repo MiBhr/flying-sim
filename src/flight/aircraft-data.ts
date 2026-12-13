@@ -151,7 +151,15 @@ export interface AircraftFlightData {
   /** Trim speed of the airborne start for aircraft with a trim tab. */
   readonly cruiseKmh: number;
   readonly published: readonly PublishedFigure[];
-  readonly crash?: { readonly gearSinkMs?: number; readonly airframeImpactMs?: number };
+  readonly crash?: {
+    /**
+     * Sink speed the gear absorbs at its limit load, m/s (default 3); a leg breaks at 1.5 × that
+     * load (spec §6.9).
+     */
+    readonly gearSinkMs?: number;
+    /** Normal speed at which an airframe (hull) point hitting the ground is a crash, m/s. */
+    readonly airframeImpactMs?: number;
+  };
   readonly calibration: Calibration;
 }
 

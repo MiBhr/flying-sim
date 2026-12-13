@@ -6,7 +6,7 @@ import { stripAlpha } from './elements/strip.js';
 import { parseAircraftFiles } from './load.js';
 import { collidersPath, modelPath, readPublicFile } from './test-files.test-helpers.js';
 
-async function airframeOf(id: 'fokker_d7' | 'pzl_los'): Promise<Airframe> {
+async function airframeOf(id: 'fokker_d7' | 'pzl_los', rigged = true): Promise<Airframe> {
   const files = parseAircraftFiles(
     await readPublicFile(modelPath(id)),
     await readPublicFile(collidersPath(id)),
@@ -15,7 +15,8 @@ async function airframeOf(id: 'fokker_d7' | 'pzl_los'): Promise<Airframe> {
   if (data === undefined) {
     throw new Error(id);
   }
-  return buildAirframe(files, data);
+  const { rigging: _, ...unrigged } = data;
+  return buildAirframe(files, rigged ? data : unrigged);
 }
 
 const AIRFRAMES = {
@@ -65,8 +66,9 @@ describe.each(['fokker_d7', 'pzl_los'] as const)('strips of %s', (id) => {
 });
 
 describe('orientation', () => {
-  it('pzl_los fins both have normal +X; wing normals lean inboard with dihedral', () => {
-    const strips = AIRFRAMES.pzl_los.strips;
+  it('pzl_los fins both have normal +X; wing normals lean inboard with dihedral', async () => {
+    // the geometry, before the rigging turns the fins and wings
+    const strips = (await airframeOf('pzl_los', false)).strips;
     for (const s of strips.filter((s) => s.kind === 'stab_v')) {
       expect(s.normal.x).toBeCloseTo(1, 9);
     }

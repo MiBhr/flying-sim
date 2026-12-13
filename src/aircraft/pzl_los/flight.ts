@@ -105,6 +105,12 @@ export const FLIGHT_DATA: AircraftFlightData = {
     clMaxIncrement: 0.5,
     source: 'assumed: automatic leading-edge slats on the outer wing (pzl_los.md control row)',
   },
+  rigging: {
+    wingIncidenceDifferenceDeg: 0.124,
+    finOffsetDeg: -0.319,
+    source:
+      'assumed: both Pegasus propellers turn the same way, so their torque reaction and slipstream swirl add up; ground-adjustable aileron and rudder tabs set for hands-off flight at cruise (345 km/h, 1000 m). Wing incidence difference and fin offset computed together for zero roll and yaw moment at that trim, as for the D.VII',
+  },
   cruiseKmh: 345,
   published: [
     {

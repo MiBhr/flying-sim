@@ -73,6 +73,50 @@
       .engine-panel td {
         text-align: right;
       }
+      .engine-panel td.hud-alert {
+        color: #ffb347;
+        font-weight: 600;
+      }
+      .telemetry-panel {
+        position: absolute;
+        top: 48px;
+        right: 8px;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: rgba(31, 33, 36, 0.7);
+        font-variant-numeric: tabular-nums;
+      }
+      .telemetry-panel summary {
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .telemetry-panel table {
+        border-collapse: collapse;
+        margin-top: 4px;
+      }
+      .telemetry-panel th {
+        text-align: left;
+        font-weight: normal;
+        opacity: 0.75;
+        padding: 1px 6px;
+      }
+      .telemetry-panel thead th {
+        text-align: right;
+        font-size: 11px;
+      }
+      .telemetry-panel thead th[colspan],
+      .telemetry-panel thead th[rowspan] {
+        text-align: center;
+      }
+      .telemetry-panel td {
+        text-align: right;
+        padding: 1px 6px;
+        min-width: 56px;
+      }
+      .telemetry-panel .telemetry-total {
+        border-top: 1px solid rgba(255, 255, 255, 0.35);
+        font-weight: 600;
+      }
       .engine-mode-off {
         color: #f28b82;
       }

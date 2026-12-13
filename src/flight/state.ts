@@ -6,12 +6,7 @@ import { type ComponentType, defineComponent, type Entity } from '@usf/world';
 import type { CockpitControls } from './cockpit.js';
 import type { PilotCommands } from './commands.js';
 
-export type CrashReason =
-  | 'airframe_impact'
-  | 'hard_landing'
-  | 'gear_overload'
-  | 'gear_up_landing'
-  | 'collision';
+export type CrashReason = 'airframe_impact' | 'gear_overload' | 'gear_up_landing' | 'collision';
 
 export interface FlightStatus {
   readonly mode: 'flying' | 'on_ground' | 'crashed';
@@ -19,6 +14,18 @@ export interface FlightStatus {
 }
 
 /** Read-only view for the renderer and instruments. */
+/**
+ * One source of the loads on the aircraft (HUD telemetry): force and moment about the centre of
+ * mass, body axes (x right, y up, z aft). `id`: a surface kind (`wing`, `stab_h`, `stab_v`, …),
+ * `body` (fuselage and other drag bodies), a subsystem id (`engine_1`, …), `gear` or `hull`.
+ * Their sum is the step's total load; gravity is not among them (the physics system applies it).
+ */
+export interface LoadSource {
+  readonly id: string;
+  readonly forceBodyN: Vec3;
+  readonly torqueBodyNm: Vec3;
+}
+
 export interface FlightOutputs {
   readonly iasMs: number;
   readonly tasMs: number;
@@ -32,6 +39,8 @@ export interface FlightOutputs {
   readonly deflectionsRad: Readonly<Record<string, number>>;
   readonly gearExtension: number;
   readonly gearCompressionM: readonly number[];
+  /** The step's loads by source, in a fixed order. */
+  readonly loads: readonly LoadSource[];
 }
 
 export interface AircraftStateData {
@@ -65,6 +74,7 @@ export const EMPTY_OUTPUTS: FlightOutputs = {
   deflectionsRad: {},
   gearExtension: 1,
   gearCompressionM: [],
+  loads: [],
 };
 
 export const NO_COMMANDS: PilotCommands = {

@@ -11,8 +11,10 @@ export interface GearLegResult {
   readonly compressionM: number;
   /** Contact velocity along the ground normal, m/s (negative: sinking). */
   readonly normalSpeedMs: number;
-  /** Compressed beyond the strut travel (on the hard stop). */
+  /** Compressed beyond the leg's travel (on the hard stop). */
   readonly bottomed: boolean;
+  /** Force of the strut along the ground normal, N. */
+  readonly normalForceN: number;
 }
 
 const ROLLING_MU = 0.02;
@@ -30,7 +32,48 @@ const NONE: GearLegResult = {
   compressionM: 0,
   normalSpeedMs: 0,
   bottomed: false,
+  normalForceN: 0,
 };
+
+const G0 = 9.80665;
+
+type Strut = Pick<GearLegElement, 'stiffnessNm' | 'dampingNsm' | 'travelM'>;
+
+/**
+ * Force of the strut along the ground normal, N, at a compression `depthM` while the contact moves
+ * along the normal at `normalSpeedMs` (negative: compressing): the spring (strut and tyre),
+ * stiffened tenfold past full travel (the hard stop), plus the damper. The ground only pushes.
+ */
+export function strutNormalForce(leg: Strut, depthM: number, normalSpeedMs: number): number {
+  const travel = leg.travelM;
+  const spring =
+    leg.stiffnessNm * Math.min(depthM, travel) +
+    HARD_STOP_FACTOR * leg.stiffnessNm * Math.max(0, depthM - travel);
+  return Math.max(0, spring - leg.dampingNsm * normalSpeedMs);
+}
+
+/**
+ * Peak force on a leg that touches down at `sinkMs` carrying its static share of the weight while
+ * the wing still lifts the weight (spec §6.9): the strut alone stops the sink, through its spring,
+ * hard stop and damper. Integrated in 0.1 ms steps up to full compression.
+ */
+export function landingLoadN(
+  leg: Strut & { readonly staticLoadN: number },
+  sinkMs: number,
+): number {
+  const mass = leg.staticLoadN / G0;
+  const dt = 1e-4;
+  let depth = 0;
+  let speed = sinkMs;
+  let peak = 0;
+  for (let i = 0; i < 100_000 && speed > 0; i++) {
+    const f = strutNormalForce(leg, depth, -speed);
+    peak = Math.max(peak, f);
+    speed -= (f / mass) * dt;
+    depth += speed * dt;
+  }
+  return peak;
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -56,12 +99,8 @@ export function gearLegForce(
   if (depth <= 0) {
     return NONE;
   }
-  const travel = leg.fsim.strutTravelM;
   const vn = vec3Dot(velWorldAtContact, n);
-  const spring =
-    leg.stiffnessNm * Math.min(depth, travel) +
-    HARD_STOP_FACTOR * leg.stiffnessNm * Math.max(0, depth - travel);
-  const normalForce = Math.max(0, spring - leg.dampingNsm * vn);
+  const normalForce = strutNormalForce(leg, depth, vn);
   // tangential velocity in the ground plane
   const vt = {
     x: velWorldAtContact.x - vn * n.x,
@@ -124,6 +163,7 @@ export function gearLegForce(
     },
     compressionM: depth,
     normalSpeedMs: vn,
-    bottomed: depth > travel,
+    bottomed: depth > leg.travelM,
+    normalForceN: normalForce,
   };
 }

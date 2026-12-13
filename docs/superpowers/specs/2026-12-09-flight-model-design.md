@@ -354,9 +354,13 @@ a reason to widen the range.
 - **Crash**: the flight ends when
   - a hull point (not a gear leg) hits the ground with a normal speed above
     `crash.airframe_impact_ms` (default 2 m/s), or
-  - a gear leg touches down with a normal speed above `crash.gear_sink_ms` (default 3 m/s; from
-    the flight data with a source where known), or
-  - a gear leg bottoms out (full strut travel) at more than twice its static load, or
+  - a gear leg is loaded past its ultimate load: 1.5 × its peak load in a touchdown at the design
+    sink speed `crash.gear_sink_ms` (default 3 m/s; from the flight data with a source where
+    known), worked out at build from the leg's spring, damper and travel. *Amended 2026-12-13
+    (owner): no crash at a set sink speed or on reaching full travel; what the gear takes follows
+    from its physics, so a firm touchdown bounces or rolls out and only a load the gear cannot
+    carry breaks it.* A leg's travel is its strut travel plus its tyre's deflection (assumed 15 %
+    of the wheel radius; a skid has none), or
   - the aircraft touches the ground with retracted gear.
 - After a crash the aircraft entity is stopped (velocities zeroed, the flight system stops
   writing forces, the body is set `kinematic`), a `FlightStatus` (`flying` / `on_ground` /
@@ -607,7 +611,8 @@ model with the same fixed step as the app.
   missing figures are skipped, never invented; calibration order fixed (§6.8).
 - Tests fly at the published figure's mass; the app at the reference mass; inertia not rescaled.
 - Ground contact of the whole airframe through the `COL_Hull` vertices; crash thresholds
-  2 m/s (airframe) and 3 m/s (gear) by default; crash stops the aircraft, R resets (§6.9).
+  2 m/s (airframe); a gear leg past its ultimate load (1.5 × a 3 m/s design touchdown); crash
+  stops the aircraft, R resets (§6.9).
 - Vehicle–vehicle collisions: own detection on `COL_*` primitives, crash on contact, built with
   the second vehicle; Rapier only when physical contact between vehicles is needed (§6.10).
 - First two aircraft: Fokker D.VII and PZL.37 Łoś; the other three follow with data only.

@@ -1,4 +1,4 @@
-// Engine panel (HUD): the indicated airspeed, the altitude and, per engine, mode, rpm, throttle, magnetos, starter, thrust and, on
+// Engine panel (HUD): the indicated airspeed, the altitude, the gear, the brakes and, per engine, mode, rpm, throttle, magnetos, starter, thrust and, on
 // constant-speed propellers, the blade pitch; refreshed every frame, re-rendered on change.
 
 import { useFrameCallback, useWorld } from '@usf/ui';
@@ -6,7 +6,14 @@ import type { Entity } from '@usf/world';
 import { type ReactNode, useState } from 'react';
 import type { Airframe } from '../flight/airframe.js';
 import { AircraftState } from '../flight/state.js';
-import { altitudeReadout, type EngineRow, engineReadout, speedReadout } from './engine-readout.js';
+import {
+  altitudeReadout,
+  brakesReadout,
+  type EngineRow,
+  engineReadout,
+  gearReadout,
+  speedReadout,
+} from './engine-readout.js';
 
 export function EnginePanel({
   airframe,
@@ -16,13 +23,21 @@ export function EnginePanel({
   readonly craft: Entity;
 }): ReactNode {
   const world = useWorld();
-  const read = (): { speed: string; altitude: string; rows: EngineRow[] } => {
+  const read = (): {
+    speed: string;
+    altitude: string;
+    gear: string | undefined;
+    brakes: string | undefined;
+    rows: EngineRow[];
+  } => {
     const state = world.get(craft, AircraftState);
     return state === undefined
-      ? { speed: '—', altitude: '—', rows: [] }
+      ? { speed: '—', altitude: '—', gear: undefined, brakes: undefined, rows: [] }
       : {
           speed: speedReadout(state.outputs),
+          gear: gearReadout(airframe, state),
           altitude: altitudeReadout(state.outputs),
+          brakes: brakesReadout(airframe, state.cockpit),
           rows: engineReadout(airframe, state),
         };
   };
@@ -33,7 +48,8 @@ export function EnginePanel({
       setView(next);
     }
   });
-  const { speed, altitude, rows } = view;
+  const { speed, altitude, gear, brakes, rows } = view;
+  const alert = (text: string) => (text.includes('press') ? 'hud-alert' : undefined);
   return (
     <div className="engine-panel">
       <table>
@@ -47,6 +63,18 @@ export function EnginePanel({
             <th>Altitude</th>
             <td>{altitude}</td>
           </tr>
+          {gear === undefined ? null : (
+            <tr>
+              <th>Gear</th>
+              <td className={alert(gear)}>{gear}</td>
+            </tr>
+          )}
+          {brakes === undefined ? null : (
+            <tr>
+              <th>Brakes</th>
+              <td className={alert(brakes)}>{brakes}</td>
+            </tr>
+          )}
         </tbody>
       </table>
       {rows.map((r) => (

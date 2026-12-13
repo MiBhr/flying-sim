@@ -51,7 +51,8 @@ In an existing clone without the submodule: `git submodule update --init`.
 | ' / \, mouse drag | tilt (orbit camera) |
 | - / =, mouse wheel | zoom out / in (orbit camera) |
 | J L I K, mouse drag | look around (cockpit and free camera) |
-| V | look straight ahead (cockpit camera) |
+| H | look straight ahead (cockpit camera) |
+| V | force and moment vectors on the aircraft, on / off |
 | PgUp / PgDn | seat up / down, ±10 cm (cockpit camera) |
 
 ## Licence and distribution

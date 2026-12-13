@@ -7,13 +7,16 @@ import { biplaneSigma } from './build.js';
 import { flatGround } from './ground.js';
 import { computeLoads, initialState, type Kinematics } from './model.js';
 
-// symmetric geometry: the D.VII's torque-offsetting wing incidence difference and fin offset left out
+// symmetric geometry: the torque-offsetting wing incidence difference and fin offset left out
 const AIRFRAMES: Record<FlyingId, Airframe> = {
   fokker_d7: await loadAirframe('fokker_d7', (d) => ({
     ...d,
     rigging: { ...d.rigging, source: 'test', wingIncidenceDifferenceDeg: 0, finOffsetDeg: 0 },
   })),
-  pzl_los: await loadAirframe('pzl_los'),
+  pzl_los: await loadAirframe('pzl_los', (d) => ({
+    ...d,
+    rigging: { ...d.rigging, source: 'test', wingIncidenceDifferenceDeg: 0, finOffsetDeg: 0 },
+  })),
 };
 const SPEED: Record<FlyingId, number> = { fokker_d7: 50, pzl_los: 70 };
 const DEG = Math.PI / 180;

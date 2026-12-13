@@ -52,7 +52,7 @@ export function airStart(airframe: Airframe, ground: GroundFn): StartSpec {
 }
 
 /**
- * On the wheels at the origin, heading north, struts at half travel (their static compression),
+ * On the wheels at the origin, heading north, legs at half travel (their static compression),
  * engines off, brakes on. A taildragger rests on its main wheels and tail; the attitude is found
  * so that all of them touch.
  */
@@ -61,11 +61,7 @@ export function groundStart(airframe: Airframe, ground: GroundFn): StartSpec {
   const mains = airframe.legs.filter((l) => l.isMain);
   const restY =
     mains.reduce(
-      (s, l) =>
-        s +
-        l.contact.y * Math.cos(pitch) -
-        l.contact.z * Math.sin(pitch) +
-        0.5 * l.fsim.strutTravelM,
+      (s, l) => s + l.contact.y * Math.cos(pitch) - l.contact.z * Math.sin(pitch) + 0.5 * l.travelM,
       0,
     ) / mains.length;
   const groundY = ground(0, 0).heightM;

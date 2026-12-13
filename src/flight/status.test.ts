@@ -23,10 +23,9 @@ describe('nextStatus', () => {
     expect(nextStatus(flying, [gear(-1.5)], 'down_locked', DATA)).toEqual({ mode: 'on_ground' });
   });
 
-  it('gear touchdown at 4 m/s: hard landing', () => {
-    expect(nextStatus(flying, [gear(-4)], 'down_locked', DATA)).toEqual({
-      mode: 'crashed',
-      reason: 'hard_landing',
+  it('a fast touchdown the gear takes (below its ultimate load): on_ground, no crash', () => {
+    expect(nextStatus(flying, [gear(-4, { overload: 0.9 })], 'down_locked', DATA)).toEqual({
+      mode: 'on_ground',
     });
   });
 
@@ -37,10 +36,11 @@ describe('nextStatus', () => {
     });
   });
 
-  it('bottomed at more than twice the static load: gear overload', () => {
-    expect(
-      nextStatus(flying, [gear(-1, { bottomed: true, overload: 2.5 })], 'down_locked', DATA),
-    ).toEqual({ mode: 'crashed', reason: 'gear_overload' });
+  it('a leg loaded past its ultimate load: gear overload', () => {
+    expect(nextStatus(flying, [gear(-1, { overload: 1.05 })], 'down_locked', DATA)).toEqual({
+      mode: 'crashed',
+      reason: 'gear_overload',
+    });
   });
 
   it('ground contact with the gear not down and locked: gear-up landing', () => {
@@ -51,13 +51,13 @@ describe('nextStatus', () => {
   });
 
   it('crashed is sticky', () => {
-    const crashed = { mode: 'crashed', reason: 'hard_landing' } as const;
+    const crashed = { mode: 'crashed', reason: 'gear_overload' } as const;
     expect(nextStatus(crashed, [], 'down_locked', DATA)).toBe(crashed);
     expect(nextStatus(crashed, [gear(-0.1)], 'down_locked', DATA)).toBe(crashed);
   });
 
-  it('thresholds come from the flight data when given', () => {
-    const soft = { ...DATA, crash: { gearSinkMs: 1 } };
-    expect(nextStatus(flying, [gear(-1.5)], 'down_locked', soft).mode).toBe('crashed');
+  it('the airframe impact threshold comes from the flight data when given', () => {
+    const soft = { ...DATA, crash: { airframeImpactMs: 1 } };
+    expect(nextStatus(flying, [hull(-1.5)], 'down_locked', soft).mode).toBe('crashed');
   });
 });

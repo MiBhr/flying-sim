@@ -12,7 +12,8 @@ import type {
   Strip,
   StripControl,
 } from './airframe.js';
-import type { FsimPhysics, FsimSurface } from './fsim.js';
+import { landingLoadN } from './elements/gear-leg.js';
+import type { FsimGearLeg, FsimPhysics, FsimSurface } from './fsim.js';
 import { inertiaTensor } from './inertia.js';
 import type { LoadedAircraftFiles } from './load.js';
 import { FORWARD, vec3Dot, vec3Normalize, vec3Scale, vec3Sub } from './math.js';
@@ -297,6 +298,20 @@ function buildEngines(
 
 const G0 = 9.80665;
 const GEAR_DAMPING_RATIO = 0.6;
+/** Sink speed a landing gear absorbs at its limit load when the flight data gives none, m/s. */
+const DEFAULT_DESIGN_SINK_MS = 3;
+/** Ultimate load over limit load (the usual airworthiness safety factor). */
+const GEAR_ULTIMATE_FACTOR = 1.5;
+/**
+ * Deflection a tyre gives before its rim bottoms, over the wheel radius (assumed: a low-pressure
+ * tyre deflects about half its section, the section being about 30 % of the wheel radius).
+ */
+const TYRE_DEFLECTION_FRACTION = 0.15;
+
+/** Travel of a leg, m: its strut plus its tyre (a skid has none) acting as one spring. */
+function legTravelM(l: FsimGearLeg): number {
+  return l.strutTravelM + (l.kind === 'skid' ? 0 : TYRE_DEFLECTION_FRACTION * l.radiusM);
+}
 
 /**
  * Static load per leg from the lever arms about the centre of mass (along the body axis): the
@@ -309,14 +324,14 @@ const GEAR_DAMPING_RATIO = 0.6;
  */
 export function restPitch(
   legs: readonly {
-    readonly l: { readonly strutTravelM: number };
+    readonly travelM: number;
     readonly contact: Vec3;
     readonly isMain: boolean;
   }[],
 ): number {
   const bottom = (group: typeof legs, p: number) =>
     group.reduce(
-      (s, x) => s + x.contact.y * Math.cos(p) - x.contact.z * Math.sin(p) + 0.5 * x.l.strutTravelM,
+      (s, x) => s + x.contact.y * Math.cos(p) - x.contact.z * Math.sin(p) + 0.5 * x.travelM,
       0,
     ) / group.length;
   const mains = legs.filter((x) => x.isMain);
@@ -371,7 +386,9 @@ function buildLegs(
     throw new Error('build: gear needs a main pair and a nose or tail leg');
   }
   // load split from the horizontal lever arms in the attitude the aircraft rests in
-  const pitch = restPitch(legs.map((x) => ({ ...x, isMain: mains.includes(x) })));
+  const pitch = restPitch(
+    legs.map((x) => ({ ...x, travelM: legTravelM(x.l), isMain: mains.includes(x) })),
+  );
   const horizontal = (xs: typeof legs) =>
     xs.reduce((s, x) => s + x.contact.y * Math.sin(pitch) + x.contact.z * Math.cos(pitch), 0) /
     xs.length;
@@ -381,14 +398,21 @@ function buildLegs(
   return legs.map(({ l, contact }, index) => {
     const isMain = mains.some((m) => m.l === l);
     const load = (isMain ? mainShare / mains.length : (1 - mainShare) / others.length) * weight;
-    const stiffness = load / (0.5 * l.strutTravelM);
-    return {
-      index,
+    const travelM = legTravelM(l);
+    const stiffness = load / (0.5 * travelM);
+    const strut = {
       fsim: l,
-      contact,
+      travelM,
       staticLoadN: load,
       stiffnessNm: stiffness,
       dampingNsm: 2 * GEAR_DAMPING_RATIO * Math.sqrt((stiffness * load) / G0),
+    };
+    const designSinkMs = data.crash?.gearSinkMs ?? DEFAULT_DESIGN_SINK_MS;
+    return {
+      index,
+      contact,
+      ...strut,
+      ultimateLoadN: GEAR_ULTIMATE_FACTOR * landingLoadN(strut, designSinkMs),
       frictionDampingNsm: (FRICTION_STOP_FRACTION * load) / G0 / FLIGHT_STEP_S,
       isMain,
       brakes: isMain && data.gear.brakes,
@@ -447,7 +471,7 @@ export function buildAirframe(files: LoadedAircraftFiles, data: AircraftFlightDa
     engines: buildEngines(fsim, data, nodes),
     legs,
     groundPitchRad: restPitch(
-      legs.map((g) => ({ l: g.fsim, contact: g.contact, isMain: g.isMain })),
+      legs.map((g) => ({ travelM: g.travelM, contact: g.contact, isMain: g.isMain })),
     ),
     hull,
     hullValid,
