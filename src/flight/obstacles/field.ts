@@ -83,11 +83,27 @@ export function obstacleField(obstacles: readonly Obstacle[]): ObstacleField {
       }
     }
   });
+  // the cells that hold anything: a query is clipped to them, so a box far out (a body that
+  // diverged, at 10^35 m, where adding 1 to a cell index no longer changes it) costs nothing
+  const lo = { x: Infinity, z: Infinity };
+  const hi = { x: -Infinity, z: -Infinity };
+  for (const key of cells.keys()) {
+    const [ix = 0, iz = 0] = key.split(',').map(Number);
+    lo.x = Math.min(lo.x, ix);
+    lo.z = Math.min(lo.z, iz);
+    hi.x = Math.max(hi.x, ix);
+    hi.z = Math.max(hi.z, iz);
+  }
   return {
     near(min, max) {
       const found = new Set<number>();
-      for (let ix = cell(min.x); ix <= cell(max.x); ix++) {
-        for (let iz = cell(min.z); iz <= cell(max.z); iz++) {
+      const x0 = Math.max(cell(min.x), lo.x);
+      const x1 = Math.min(cell(max.x), hi.x);
+      const z0 = Math.max(cell(min.z), lo.z);
+      const z1 = Math.min(cell(max.z), hi.z);
+      // NaN bounds fail these comparisons and find nothing
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iz = z0; iz <= z1; iz++) {
           for (const i of cells.get(`${ix},${iz}`) ?? []) {
             const b = bounds[i];
             if (

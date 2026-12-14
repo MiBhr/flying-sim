@@ -130,6 +130,7 @@ export function debrisLoads(
     VEC3_ZERO,
     k.angularVelocity,
     VEC3_ZERO,
+    dtS,
   );
   const step = {
     dtS,
@@ -177,6 +178,7 @@ export function debrisLoads(
       contact.torqueWorld,
       k.angularVelocity,
       VEC3_ZERO,
+      dtS,
     ),
   };
 }

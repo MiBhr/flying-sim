@@ -14,6 +14,8 @@ import type {
 } from './airframe.js';
 import { withDrawnPoints } from './damage/part-meshes.js';
 import { buildParts, cornerHull } from './damage/parts.js';
+import { corners } from './damage/primitive.js';
+import type { FuselageSection } from './elements/fuselage-flow.js';
 import { landingLoadN } from './elements/gear-leg.js';
 import type { FsimGearLeg, FsimPhysics, FsimSurface } from './fsim.js';
 import { inertiaTensor } from './inertia.js';
@@ -424,6 +426,37 @@ function buildLegs(
 }
 
 /**
+ * The fuselage's section at the wing, model frame: the visual model's `Fuselage` mesh within half a
+ * metre of the wing strips; without that mesh, the colliders file's `Fuselage` primitive.
+ */
+function fuselageOf(
+  files: LoadedAircraftFiles,
+  strips: readonly { readonly kind: string; readonly point: Vec3 }[],
+): { fuselage?: FuselageSection } {
+  const mesh = files.partMeshes.find((m) => m.name === 'Fuselage')?.shown ?? [];
+  const wingZ = strips.filter((s) => s.kind === 'wing').map((s) => s.point.z);
+  const near =
+    wingZ.length === 0
+      ? []
+      : mesh.filter((v) => v.z > Math.min(...wingZ) - 0.5 && v.z < Math.max(...wingZ) + 0.5);
+  const primitive = files.primitives.find((q) => q.name === 'Fuselage');
+  const section = near.length > 0 ? near : primitive === undefined ? [] : corners(primitive);
+  if (section.length === 0) {
+    return {};
+  }
+  const lo = (vs: readonly Vec3[], k: 'x' | 'y' | 'z') => Math.min(...vs.map((v) => v[k]));
+  const hi = (vs: readonly Vec3[], k: 'x' | 'y' | 'z') => Math.max(...vs.map((v) => v[k]));
+  return {
+    fuselage: {
+      x: (lo(section, 'x') + hi(section, 'x')) / 2,
+      y: (lo(section, 'y') + hi(section, 'y')) / 2,
+      halfWidthM: (hi(section, 'x') - lo(section, 'x')) / 2,
+      halfHeightM: (hi(section, 'y') - lo(section, 'y')) / 2,
+    },
+  };
+}
+
+/**
  * Downwash at the tail. The model uses `ε = k · 2 CL_wing / (π A)`; k makes the slope dε/dα equal
  * DATCOM's estimate for the tail's place behind the wing (USAF DATCOM §4.4.1, M = 0):
  * `dε/dα = 4.44 (K_A K_λ K_H √cos Λc/4)^1.19` with `K_A = 1/A − 1/(1 + A^1.7)`,
@@ -464,12 +497,14 @@ export function buildAirframe(files: LoadedAircraftFiles, data: AircraftFlightDa
   const { fsim, nodes, hull, hullValid } = files;
   validateFlightData(data, fsim);
   const legs = buildLegs(fsim, data, nodes);
+  const strips = buildStrips(fsim, data, nodes);
   const airframe: Airframe = {
     id: fsim.id,
     massKg: fsim.mass.referenceKg,
     inertiaBody: inertiaTensor(fsim.mass.inertia),
-    strips: buildStrips(fsim, data, nodes),
+    strips,
     bodies: buildBodies(data),
+    ...fuselageOf(files, strips),
     engines: buildEngines(fsim, data, nodes),
     legs,
     groundPitchRad: restPitch(

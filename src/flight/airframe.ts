@@ -4,6 +4,7 @@
 import type { Vec3 } from '@usf/core';
 import type { AircraftFlightData, EngineData } from './aircraft-data.js';
 import type { PartModel } from './damage/parts.js';
+import type { FuselageSection } from './elements/fuselage-flow.js';
 import type {
   ControlKind,
   FsimControl,
@@ -132,6 +133,8 @@ export interface Airframe {
   readonly inertiaBody: Mat3;
   readonly strips: readonly Strip[];
   readonly bodies: readonly BodyElement[];
+  /** The fuselage's section, from the colliders file's `Fuselage` primitive; none without it. */
+  readonly fuselage?: FuselageSection;
   readonly engines: readonly EngineElement[];
   readonly legs: readonly GearLegElement[];
   /** Attitude resting on all legs at their static compression, rad (+ nose up). */

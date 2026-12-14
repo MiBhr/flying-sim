@@ -272,6 +272,7 @@ export function createFlightSystem(o: {
         loads.torqueWorld,
         k.angularVelocity,
         loads.rotorMomentumWorld,
+        dt,
       );
       body.mass = airframe.massKg;
 

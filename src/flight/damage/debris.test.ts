@@ -208,6 +208,33 @@ describe('debris', () => {
     expect(y).toBeLessThan(0.5);
   });
 
+  it('a wing panel tumbling at 17 rad/s keeps its spin bounded (no runaway)', async () => {
+    // seen in a 250 km/h dive: the upper left panel broke off tumbling at about 17 rad/s and,
+    // integrated explicitly, its spin grew to 10^37 rad/s within 1.5 s
+    const { world, step } = await debrisWorld();
+    step(DT, [
+      {
+        ...breakAt('Wing_Upper_L', { x: 0, y: 900, z: 0 }),
+        angularVelocity: { x: -7.6, y: 12.6, z: -9.1 },
+      },
+    ]);
+    const spin = () => {
+      const [, body] = world.query(RigidBody)[0] ?? [];
+      const w = body?.angularVelocity ?? { x: Number.NaN, y: 0, z: 0 };
+      return Math.hypot(w.x, w.y, w.z);
+    };
+    const start = spin();
+    let most = start;
+    for (let i = 0; i < 60 * 8; i++) {
+      step(DT);
+      most = Math.max(most, spin());
+    }
+    expect(Number.isFinite(most)).toBe(true);
+    // free of torque (drag acts at the centre of mass) the spin can move between axes, but its
+    // energy, and so its rate, cannot grow far
+    expect(most).toBeLessThan(2 * start);
+  });
+
   it('a piece dropped on a building comes to rest on its roof', async () => {
     const hut = obstacleField([
       {

@@ -14,6 +14,32 @@ function box(size: { x: number; y: number; z: number }): Primitive {
   return { name: 'b', shape: 'box', center: { x: 0, y: 0, z: 0 }, rotation: QUAT_IDENTITY, size };
 }
 
+describe('obstacleField far away', () => {
+  it('a query box at 10^35 m (a diverged body) returns at once', () => {
+    const field = obstacleField([
+      { kind: 'trunk', base: { x: 0, y: 0, z: 0 }, heightM: 10, radiusM: 0.3 },
+    ]);
+    const at = { x: 7e33, y: 3e35, z: -1e35 };
+    const t0 = performance.now();
+    const found = field.near(
+      { x: at.x - 3, y: at.y - 3, z: at.z - 3 },
+      { x: at.x + 3, y: at.y + 3, z: at.z + 3 },
+    );
+    expect(found).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(50);
+  });
+
+  it('a query box with NaN or infinite bounds finds nothing and returns', () => {
+    const field = obstacleField([
+      { kind: 'trunk', base: { x: 0, y: 0, z: 0 }, heightM: 10, radiusM: 0.3 },
+    ]);
+    expect(
+      field.near({ x: -Infinity, y: 0, z: 0 }, { x: Infinity, y: 1, z: 1 }).length,
+    ).toBeLessThanOrEqual(1);
+    expect(field.near({ x: Number.NaN, y: 0, z: 0 }, { x: 1, y: 1, z: 1 })).toEqual([]);
+  });
+});
+
 describe('collide', () => {
   it('a box 0.1 m into a trunk: depth 0.1, normal horizontal, out of the trunk', () => {
     // a 4 m × 0.2 m × 1 m wing panel; the trunk's axis 0.4 m beyond its right end, radius 0.5

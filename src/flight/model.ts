@@ -8,6 +8,7 @@ import type { Air } from './atmosphere.js';
 import { initialCockpit, updateCockpit } from './cockpit.js';
 import type { PilotCommands } from './commands.js';
 import { bodyForce } from './elements/body.js';
+import { fuselageSidewash } from './elements/fuselage-flow.js';
 import { gearLegForce } from './elements/gear-leg.js';
 import {
   type ContactPoint,
@@ -369,6 +370,10 @@ export function computeLoads(
     if (strip.kind === 'stab_h' && downwashMs !== 0) {
       // the wing's downwash: air moving down past the tail
       v = { x: v.x, y: v.y + downwashMs, z: v.z };
+    }
+    if (strip.kind === 'wing' && airframe.fuselage !== undefined) {
+      // the crossflow around the fuselage in a sideslip (its section is the wing's)
+      v = vec3Sub(v, fuselageSidewash(airframe.fuselage, strip.point, -m.velocityBody.x));
     }
     for (const { e, dv, massFlow, torqueNm } of slip) {
       if (dv > 0 && inSlipstream(strip.point, e.thrustPoint, e.thrustDir, e.diameterM / 2)) {
