@@ -70,6 +70,13 @@ export interface FsimGearLeg {
   };
 }
 
+export interface FsimMassLine {
+  readonly part: string;
+  readonly kg: number;
+  /** Centre of mass of the line, model frame. */
+  readonly cg: Vec3;
+}
+
 export interface FsimPhysics {
   readonly id: string;
   readonly name: string;
@@ -78,6 +85,8 @@ export interface FsimPhysics {
     readonly referenceKg: number;
     readonly maxTakeoffKg: number;
     readonly inertia: InertiaProducts;
+    /** Mass budget lines (damage model spec §1); empty when the file has none. */
+    readonly budget: readonly FsimMassLine[];
   };
   readonly dimensions: {
     readonly spanM: number;
@@ -312,6 +321,14 @@ export function parsePhysicsFsim(rootExtras: unknown): FsimPhysics {
         Ixz: num(inertia, 'Ixz', ip),
         Iyz: num(inertia, 'Iyz', ip),
       },
+      budget:
+        mass.budget === undefined
+          ? []
+          : arr(mass, 'budget', 'mass.').map((d, i) => ({
+              part: str(d, 'part', `mass.budget.${i}.`),
+              kg: num(d, 'kg', `mass.budget.${i}.`),
+              cg: vec(d, 'cg_m', `mass.budget.${i}.`),
+            })),
     },
     dimensions: {
       spanM: num(dims, 'span_m', 'dimensions.'),

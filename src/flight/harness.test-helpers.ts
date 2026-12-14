@@ -11,6 +11,7 @@ import type { Airframe } from './airframe.js';
 import { type FlyingId, loadAirframe } from './airframes.test-helpers.js';
 import { flatGround } from './ground.js';
 import type { Kinematics } from './model.js';
+import type { ObstacleField } from './obstacles/field.js';
 import { AircraftState, type AircraftStateData } from './state.js';
 import {
   airStart,
@@ -42,6 +43,8 @@ export interface HeadlessFlight {
   readonly airframe: Airframe;
   step(seconds: number): void;
   kinematics(): Kinematics;
+  /** The rigid body's mass, kg (the damaged airframe's after a break). */
+  massKg(): number;
   state(): AircraftStateData;
   mutateState(change: (s: AircraftStateData) => AircraftStateData): void;
 }
@@ -52,6 +55,7 @@ export async function createHeadlessFlight(
   start: 'air' | 'ground' | ((airframe: Airframe) => StartSpec),
   script: (t: number) => FakeInput = () => ({}),
   change?: (data: AircraftFlightData) => AircraftFlightData,
+  options: { readonly obstacles?: ObstacleField } = {},
 ): Promise<HeadlessFlight> {
   const airframe = await loadAirframe(id, change);
   const ground = flatGround(0);
@@ -67,7 +71,14 @@ export async function createHeadlessFlight(
   world.add(entity, RigidBody, { mass: airframe.massKg, inertia: 1 });
   world.add(entity, Forces);
   applyStart(world, entity, spec);
-  const flight = createFlightSystem({ entity, airframe, ground, start: spec, gravity: GRAVITY });
+  const flight = createFlightSystem({
+    entity,
+    airframe,
+    ground,
+    start: spec,
+    gravity: GRAVITY,
+    ...(options.obstacles === undefined ? {} : { obstacles: options.obstacles }),
+  });
   const systems: System[] = [
     flight,
     createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),
@@ -107,6 +118,7 @@ export async function createHeadlessFlight(
         angularVelocity: b.angularVelocity,
       };
     },
+    massKg: () => get(world.get(entity, RigidBody)).mass,
     state: () => get(world.get(entity, AircraftState)),
     mutateState(change) {
       const s = get(world.get(entity, AircraftState));

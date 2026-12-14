@@ -16,6 +16,16 @@ describe('INPUT_MAP', () => {
     expect(INPUT_MAP.actions.lookCenter?.bindings).toEqual([{ control: 'keyboard/KeyH' }]);
   });
 
+  it('Q/E move the pedals by rate; F centres them; the gamepad axis stays direct', () => {
+    expect(INPUT_MAP.actions.yawKeys?.bindings).toEqual([
+      { negative: 'keyboard/KeyQ', positive: 'keyboard/KeyE' },
+    ]);
+    expect(INPUT_MAP.actions.pedalsCenter?.bindings).toEqual([{ control: 'keyboard/KeyF' }]);
+    expect(INPUT_MAP.actions.yaw?.bindings).toEqual([
+      { control: 'gamepad0/axis2', deadzone: 0.15 },
+    ]);
+  });
+
   it('W/S and A/D move the stick by rate; Space centres it; the gamepad sticks stay direct', () => {
     expect(INPUT_MAP.actions.pitchKeys?.bindings).toEqual([
       { negative: 'keyboard/KeyW', positive: 'keyboard/KeyS' },

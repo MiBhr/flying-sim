@@ -9,7 +9,12 @@ import { initialCockpit, updateCockpit } from './cockpit.js';
 import type { PilotCommands } from './commands.js';
 import { bodyForce } from './elements/body.js';
 import { gearLegForce } from './elements/gear-leg.js';
-import { hullContactForce, hullSkipSet } from './elements/hull-contact.js';
+import {
+  type ContactPoint,
+  groundContactPoints,
+  hullSkipSet,
+  solveContacts,
+} from './elements/hull-contact.js';
 import { inSlipstream, slipstreamVelocity, swirlVelocity } from './elements/propeller.js';
 import { stripAlpha, stripForce, stripMoment } from './elements/strip.js';
 import type { GroundFn } from './ground.js';
@@ -19,11 +24,20 @@ import {
   vec3Cross,
   vec3Dot,
   vec3Length,
+  vec3Normalize,
   vec3Scale,
   vec3Sub,
   worldToBody,
 } from './math.js';
-import { type AircraftStateData, EMPTY_OUTPUTS, type FlightOutputs, NO_COMMANDS } from './state.js';
+import { collide } from './obstacles/collide.js';
+import { NO_OBSTACLES, type Obstacle, type ObstacleField } from './obstacles/field.js';
+import {
+  type AircraftStateData,
+  EMPTY_OUTPUTS,
+  type FlightOutputs,
+  NO_COMMANDS,
+  NO_DAMAGE,
+} from './state.js';
 import { GEAR_DOWN, GEAR_UP, type GearState } from './subsystems/gear.js';
 import type { PistonEngineState } from './subsystems/piston-engine.js';
 import { createSubsystems } from './subsystems/registry.js';
@@ -38,7 +52,7 @@ export interface Kinematics {
 }
 
 export interface Contact {
-  readonly kind: 'gear' | 'hull';
+  readonly kind: 'gear' | 'hull' | 'obstacle';
   readonly index: number;
   /** Velocity along the ground normal, m/s (negative: sinking). */
   readonly normalSpeedMs: number;
@@ -55,11 +69,33 @@ export interface LoadStep {
 export interface Loads {
   readonly forceWorld: Vec3;
   readonly torqueWorld: Vec3;
+  /**
+   * `forceWorld`, `torqueWorld` with each contact's load on the structure in place of the impulse
+   * that stops it within the step (`solveContacts`): what the parts' root loads balance.
+   */
+  readonly structuralForceWorld: Vec3;
+  readonly structuralTorqueWorld: Vec3;
   readonly rotorMomentumWorld: Vec3;
   readonly contacts: readonly Contact[];
   readonly outputs: FlightOutputs;
   /** Total wing lift over q·S_wing (drives the downwash lag). */
   readonly wingLiftCoefficient: number;
+  /**
+   * External load on each part (damage model spec §3), indexed like `airframe.parts.parts`;
+   * undefined without a part model. Their sum is the total load.
+   */
+  readonly partLoads?: readonly PartLoad[];
+}
+
+/** Force on a part and its moment about the centre of mass, body frame; gravity not included. */
+export interface PartLoad {
+  readonly forceBodyN: Vec3;
+  readonly torqueBodyNm: Vec3;
+  /**
+   * A load on the part's own root only, not passed on to the parts it hangs on: a blade strike,
+   * which breaks the propeller before its reaction reaches the shaft (damage model spec §2).
+   */
+  readonly rootOnly?: { readonly forceBodyN: Vec3; readonly torqueBodyNm: Vec3 };
 }
 
 const SEA_LEVEL_DENSITY = 1.225;
@@ -147,6 +183,105 @@ function slatOpening(airframe: Airframe, strip: Strip, vLocal: Vec3): number {
   return Math.min(1, Math.max(0, (alphaDeg - open0) / (open1 - open0)));
 }
 
+/** Foliage drag per metre of crown crossed (assumed). */
+const FOLIAGE_CD_PER_M = 0.5;
+
+const reachCache = new WeakMap<Airframe, number>();
+
+/** How far the parts reach from the centre of mass, m; 0 without a part model. */
+function partsReach(airframe: Airframe): number {
+  let r = reachCache.get(airframe);
+  if (r === undefined) {
+    r = 0;
+    for (const p of airframe.parts?.parts ?? []) {
+      const s = p.primitive.size;
+      r = Math.max(r, vec3Length(p.primitive.center) + 0.5 * Math.hypot(s.x, s.y, s.z));
+    }
+    reachCache.set(airframe, r);
+  }
+  return r;
+}
+
+/**
+ * A part's point inside an obstacle came in through the face it crossed within this many steps
+ * (the contact solver takes out a penetration over a few steps); after that, its nearest face.
+ */
+const ENTRY_HORIZON_STEPS = 3;
+
+/** Contact points of the parts that are still on with the rigid obstacles `nearby`. */
+function obstacleContactPoints(
+  airframe: Airframe,
+  k: Kinematics,
+  nearby: readonly Obstacle[],
+  dtS: number,
+): ContactPoint[] {
+  const model = airframe.parts;
+  if (model === undefined) {
+    return [];
+  }
+  const velocityAt = (p: Vec3) =>
+    vec3Add(k.velocity, vec3Cross(k.angularVelocity, vec3Sub(p, k.position)));
+  const out: ContactPoint[] = [];
+  nearby.forEach((o, index) => {
+    if (o.kind === 'crown') {
+      return;
+    }
+    model.parts.forEach((part, tag) => {
+      if (model.broken.has(part.id)) {
+        return;
+      }
+      for (const c of collide(part.primitive, k, o, velocityAt, ENTRY_HORIZON_STEPS * dtS)) {
+        out.push({
+          arm: vec3Sub(c.point, k.position),
+          normal: c.normal,
+          depth: c.depth,
+          tag,
+          kind: 'obstacle',
+          index,
+        });
+      }
+    });
+  });
+  return out;
+}
+
+/**
+ * A turning propeller whose blade touches the ground (damage model spec §2): the ground stops the
+ * blade, so it meets the shaft's angular momentum within the step, as a force at the blade tip
+ * along its path. Body frame; undefined when the point is not a turning propeller's.
+ */
+function propStrike(
+  airframe: Airframe,
+  part: number,
+  pointBody: Vec3,
+  outputs: Readonly<Record<string, number>>,
+  dt: number,
+): { force: Vec3; torque: Vec3 } | undefined {
+  const p = airframe.parts?.parts[part];
+  const e =
+    p?.kind === 'prop' && p.engineIndex !== undefined ? airframe.engines[p.engineIndex] : undefined;
+  if (e === undefined || e.broken === true) {
+    return undefined;
+  }
+  const omega = ((outputs[`rpm:${e.index + 1}`] ?? 0) * 2 * Math.PI) / 60;
+  if (omega <= 0) {
+    return undefined;
+  }
+  const radius = e.diameterM / 2;
+  const inertia =
+    e.data.rotatingInertiaKgM2 + (e.data.rotary ? (e.data.engineInertiaKgM2 ?? 0) : 0);
+  const r = vec3Sub(pointBody, e.thrustPoint);
+  const radial = vec3Sub(r, vec3Scale(e.spinAxis, vec3Dot(r, e.spinAxis)));
+  if (vec3Length(radial) < 1e-6) {
+    return undefined;
+  }
+  // the ground pushes the blade against its motion
+  const along = vec3Normalize(vec3Cross(radial, e.spinAxis));
+  const dir = vec3Scale(along, e.fsim.spinSign);
+  const force = vec3Scale(dir, (inertia * omega) / (radius * dt));
+  return { force, torque: vec3Cross(pointBody, force) };
+}
+
 export function computeLoads(
   airframe: Airframe,
   k: Kinematics,
@@ -154,6 +289,8 @@ export function computeLoads(
   air: Air,
   ground: GroundFn,
   step: LoadStep,
+  /** Buildings and trees (damage model spec §9); none when left out. */
+  obstacles: ObstacleField = NO_OBSTACLES,
 ): Loads {
   const m = bodyMotion(k);
   const rho = air.densityKgM3;
@@ -165,24 +302,43 @@ export function computeLoads(
   let torque: Vec3 = VEC3_ZERO;
   // the same loads by source, body frame (HUD telemetry)
   const sources = new Map<string, { force: Vec3; torque: Vec3 }>();
-  const credit = (id: string, f: Vec3, t: Vec3) => {
+  // the same loads by part, body frame (damage model spec §3)
+  const model = airframe.parts;
+  const partF: Vec3[] | undefined = model?.parts.map(() => VEC3_ZERO);
+  const partT: Vec3[] | undefined = model?.parts.map(() => VEC3_ZERO);
+  /** Blade strikes, by part: on the propeller's own root only. */
+  const strikes = new Map<number, { forceBodyN: Vec3; torqueBodyNm: Vec3 }>();
+  /** `f`, `t` on the body (telemetry); `fPart`, `tPart` on the part's structure, if other. */
+  const credit = (id: string, f: Vec3, t: Vec3, part = 0, fPart = f, tPart = t) => {
     const c = sources.get(id) ?? { force: VEC3_ZERO, torque: VEC3_ZERO };
     sources.set(id, { force: vec3Add(c.force, f), torque: vec3Add(c.torque, t) });
+    if (partF !== undefined && partT !== undefined) {
+      partF[part] = vec3Add(partF[part] ?? VEC3_ZERO, fPart);
+      partT[part] = vec3Add(partT[part] ?? VEC3_ZERO, tPart);
+    }
   };
-  const add = (id: string, f: Vec3, at: Vec3) => {
+  const add = (id: string, f: Vec3, at: Vec3, part = 0) => {
     const t = vec3Cross(at, f);
     force = vec3Add(force, f);
     torque = vec3Add(torque, t);
-    credit(id, f, t);
+    credit(id, f, t, part);
   };
-  const addTorque = (id: string, t: Vec3) => {
+  const addTorque = (id: string, t: Vec3, part = 0) => {
     torque = vec3Add(torque, t);
-    credit(id, VEC3_ZERO, t);
+    credit(id, VEC3_ZERO, t, part);
+  };
+  const brokenEngine = (subId: string): boolean => {
+    const m = /^engine_(\d+)$/.exec(subId);
+    return m !== null && airframe.engines[Number(m[1]) - 1]?.broken === true;
+  };
+  const enginePartOf = (subId: string): number => {
+    const m = /^engine_(\d+)$/.exec(subId);
+    return m === null ? 0 : (model?.enginePart[Number(m[1]) - 1] ?? 0);
   };
 
   // slipstream increment of each engine (far wake), from the thrust of the last step
   const slip = airframe.engines.map((e) => {
-    const thrust = outputs[`thrustN:${e.index + 1}`] ?? 0;
+    const thrust = e.broken === true ? 0 : (outputs[`thrustN:${e.index + 1}`] ?? 0);
     const axial = vec3Dot(m.velocityBody, e.thrustDir);
     const area = (Math.PI * e.diameterM * e.diameterM) / 4;
     const dv = slipstreamVelocity(thrust, rho, area, axial);
@@ -207,7 +363,8 @@ export function computeLoads(
     return len < 1e-9 ? up : vec3Scale(d, 1 / len);
   })();
 
-  for (const strip of airframe.strips) {
+  airframe.strips.forEach((strip, stripIndex) => {
+    const part = model?.stripPart[stripIndex] ?? 0;
     let v = vec3Add(m.velocityBody, vec3Cross(m.omegaBody, strip.point));
     if (strip.kind === 'stab_h' && downwashMs !== 0) {
       // the wing's downwash: air moving down past the tail
@@ -234,35 +391,70 @@ export function computeLoads(
       }
     }
     const f = stripForce(strip, v, rho, deflections, slatOpening(airframe, strip, v));
-    add(strip.kind, f, strip.point);
-    addTorque(strip.kind, stripMoment(strip, v, rho));
+    add(strip.kind, f, strip.point, part);
+    addTorque(strip.kind, stripMoment(strip, v, rho), part);
     if (strip.kind === 'wing') {
       wingLift += vec3Dot(f, liftDir);
     }
-  }
+  });
 
-  for (const body of airframe.bodies) {
+  airframe.bodies.forEach((body, bodyIndex) => {
     const v = vec3Add(m.velocityBody, vec3Cross(m.omegaBody, body.point));
     const f = bodyForce(body, v, rho);
-    add('body', body.gearTag ? vec3Scale(f, gear.extension) : f, body.point);
-  }
+    add(
+      'body',
+      body.gearTag ? vec3Scale(f, gear.extension) : f,
+      body.point,
+      model?.bodyPart[bodyIndex] ?? 0,
+    );
+  });
 
   const ctx = subsystemContext(s, m, k, air, outputs);
   let rotor: Vec3 = VEC3_ZERO;
   for (const sub of subsystemsOf(airframe)) {
     const state = s.subsystems[sub.id];
-    if (state === undefined) {
+    if (state === undefined || brokenEngine(sub.id)) {
       continue;
     }
+    const part = enginePartOf(sub.id);
     for (const load of sub.loads?.(state, ctx) ?? []) {
-      add(sub.id, load.force, load.point);
+      add(sub.id, load.force, load.point, part);
       if (load.torque) {
-        addTorque(sub.id, load.torque);
+        addTorque(sub.id, load.torque, part);
       }
     }
     if (sub.rotorMomentumBody) {
       rotor = vec3Add(rotor, sub.rotorMomentumBody(state));
     }
+  }
+
+  // obstacles within the aircraft's reach (damage model spec §9)
+  const reach = partsReach(airframe);
+  const nearby =
+    reach === 0
+      ? []
+      : obstacles.near(
+          vec3Sub(k.position, { x: reach, y: reach, z: reach }),
+          vec3Add(k.position, { x: reach, y: reach, z: reach }),
+        );
+  // tree crowns: foliage drag on each strip inside one (assumed: Cd 0.5 per metre of foliage, over
+  // a path through the crown of its diameter)
+  for (const crown of nearby) {
+    if (crown.kind !== 'crown') {
+      continue;
+    }
+    airframe.strips.forEach((strip, i) => {
+      const arm = bodyToWorld(k.rotation, strip.point);
+      const d = vec3Sub(vec3Add(k.position, arm), crown.center);
+      const r = crown.radii;
+      if ((d.x / r.x) ** 2 + (d.y / r.y) ** 2 + (d.z / r.z) ** 2 > 1) {
+        return;
+      }
+      const vBody = worldToBody(k.rotation, vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm)));
+      const speed = vec3Length(vBody);
+      const drag = 0.5 * rho * speed * FOLIAGE_CD_PER_M * 2 * Math.max(r.x, r.z) * strip.areaM2;
+      add('foliage', vec3Scale(vBody, -drag), strip.point, model?.stripPart[i] ?? 0);
+    });
   }
 
   let forceWorld = bodyToWorld(k.rotation, force);
@@ -272,6 +464,9 @@ export function computeLoads(
   const compression = airframe.legs.map(() => 0);
   if (gear.mode === 'down_locked') {
     for (const leg of airframe.legs) {
+      if (leg.broken === true) {
+        continue;
+      }
       const arm = bodyToWorld(k.rotation, leg.contact);
       const pos = vec3Add(k.position, arm);
       const vel = vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm));
@@ -281,7 +476,12 @@ export function computeLoads(
         const legTorque = vec3Cross(arm, r.forceWorld);
         forceWorld = vec3Add(forceWorld, r.forceWorld);
         torqueWorld = vec3Add(torqueWorld, legTorque);
-        credit('gear', worldToBody(k.rotation, r.forceWorld), worldToBody(k.rotation, legTorque));
+        credit(
+          'gear',
+          worldToBody(k.rotation, r.forceWorld),
+          worldToBody(k.rotation, legTorque),
+          model?.legPart[leg.index] ?? 0,
+        );
         compression[leg.index] = r.compressionM;
         contacts.push({
           kind: 'gear',
@@ -293,42 +493,92 @@ export function computeLoads(
     }
   }
 
-  // hull points: only from a valid colliders file (spec §6.9: the current exports are not). Solved
-  // last, against the step's velocities under every other load, so the contact sees them all.
-  if (airframe.hullValid) {
-    const dt = step.dtS;
-    const accel = angularAccelerationWorld(
-      airframe.inertiaBody,
-      k.rotation,
-      torqueWorld,
-      k.angularVelocity,
-      bodyToWorld(k.rotation, rotor),
-    );
-    const hull = hullContactForce(
-      airframe.hull,
-      k,
-      ground,
-      gear.mode === 'down_locked' ? hullSkipSet(airframe) : new Set(),
-      {
-        dtS: dt,
-        massKg: airframe.massKg,
-        inertiaBody: airframe.inertiaBody,
-        velocity: vec3Add(
-          k.velocity,
-          vec3Scale(vec3Add(step.gravity, vec3Scale(forceWorld, 1 / airframe.massKg)), dt),
-        ),
-        angularVelocity: vec3Add(k.angularVelocity, vec3Scale(accel, dt)),
-      },
-    );
+  // hull points: only from a valid colliders file (spec §6.9: the current exports are not), and
+  // the parts against rigid obstacles (damage model spec §9). Solved last, against the step's
+  // velocities under every other load, so the contact sees them all.
+  // until the contacts: the structure takes the same loads as the body
+  let structuralForceWorld = forceWorld;
+  let structuralTorqueWorld = torqueWorld;
+  const dt = step.dtS;
+  const rigidNearby = nearby.some((o) => o.kind !== 'crown');
+  const hullStep =
+    airframe.hullValid || rigidNearby
+      ? {
+          dtS: dt,
+          massKg: airframe.massKg,
+          inertiaBody: airframe.inertiaBody,
+          velocity: vec3Add(
+            k.velocity,
+            vec3Scale(vec3Add(step.gravity, vec3Scale(forceWorld, 1 / airframe.massKg)), dt),
+          ),
+          angularVelocity: vec3Add(
+            k.angularVelocity,
+            vec3Scale(
+              angularAccelerationWorld(
+                airframe.inertiaBody,
+                k.rotation,
+                torqueWorld,
+                k.angularVelocity,
+                bodyToWorld(k.rotation, rotor),
+              ),
+              dt,
+            ),
+          ),
+        }
+      : undefined;
+  const points =
+    hullStep === undefined
+      ? []
+      : [
+          ...(airframe.hullValid
+            ? groundContactPoints(
+                airframe.hull,
+                k,
+                ground,
+                gear.mode === 'down_locked' ? hullSkipSet(airframe) : new Set(),
+                hullStep,
+                (i) => model?.hullPart[i] ?? 0,
+              )
+            : []),
+          ...(rigidNearby ? obstacleContactPoints(airframe, k, nearby, dt) : []),
+        ];
+  if (hullStep !== undefined && points.length > 0) {
+    const hull = solveContacts(points, k, hullStep);
+    points.forEach((p, i) => {
+      const fs = hull.structuralForces[i] ?? VEC3_ZERO;
+      structuralForceWorld = vec3Add(structuralForceWorld, fs);
+      structuralTorqueWorld = vec3Add(structuralTorqueWorld, vec3Cross(p.arm, fs));
+    });
     forceWorld = vec3Add(forceWorld, hull.forceWorld);
     torqueWorld = vec3Add(torqueWorld, hull.torqueWorld);
-    if (hull.contacts.length > 0) {
-      credit(
-        'hull',
-        worldToBody(k.rotation, hull.forceWorld),
-        worldToBody(k.rotation, hull.torqueWorld),
-      );
-    }
+    const struck = new Set<number>();
+    points.forEach((p, i) => {
+      const f = hull.pointForces[i] ?? VEC3_ZERO;
+      if (f.x !== 0 || f.y !== 0 || f.z !== 0) {
+        // the body takes the contact within the step; the part's structure over its crush
+        const fs = hull.structuralForces[i] ?? f;
+        credit(
+          p.kind === 'obstacle' ? 'obstacle' : 'hull',
+          worldToBody(k.rotation, f),
+          worldToBody(k.rotation, vec3Cross(p.arm, f)),
+          p.tag,
+          worldToBody(k.rotation, fs),
+          worldToBody(k.rotation, vec3Cross(p.arm, fs)),
+        );
+        const strike = propStrike(airframe, p.tag, worldToBody(k.rotation, p.arm), outputs, dt);
+        if (
+          strike !== undefined &&
+          partF !== undefined &&
+          partT !== undefined &&
+          !struck.has(p.tag)
+        ) {
+          // a load on the blade only (damage model spec §2): the propeller breaks at once, so its
+          // reaction on the shaft and airframe is left out
+          struck.add(p.tag);
+          strikes.set(p.tag, { forceBodyN: strike.force, torqueBodyNm: strike.torque });
+        }
+      }
+    });
     contacts.push(...hull.contacts);
   }
 
@@ -356,10 +606,24 @@ export function computeLoads(
   return {
     forceWorld,
     torqueWorld,
+    structuralForceWorld,
+    structuralTorqueWorld,
     rotorMomentumWorld: bodyToWorld(k.rotation, rotor),
     contacts,
     outputs: flightOutputs,
     wingLiftCoefficient: wingLift / (qRef * wingArea),
+    ...(partF === undefined || partT === undefined
+      ? {}
+      : {
+          partLoads: partF.map((f, i) => {
+            const rootOnly = strikes.get(i);
+            return {
+              forceBodyN: f,
+              torqueBodyNm: partT[i] ?? VEC3_ZERO,
+              ...(rootOnly === undefined ? {} : { rootOnly }),
+            };
+          }),
+        }),
   };
 }
 
@@ -400,6 +664,7 @@ export function advance(
     aero: { downwashRad },
     status: s.status,
     outputs: loads.outputs,
+    damage: s.damage,
   };
 }
 
@@ -435,5 +700,6 @@ export function initialState(airframe: Airframe, start: 'air' | 'ground'): Aircr
     aero: { downwashRad: 0 },
     status: { mode: start === 'air' ? 'flying' : 'on_ground' },
     outputs: EMPTY_OUTPUTS,
+    damage: NO_DAMAGE,
   };
 }

@@ -17,14 +17,14 @@ export const INPUT_MAP: InputMap = {
       bindings: [{ negative: 'keyboard/KeyA', positive: 'keyboard/KeyD' }],
     },
     stickCenter: { type: 'button', bindings: [{ control: 'keyboard/Space' }] },
-    // pedals: E / Q (+1 nose right)
-    yaw: {
+    // pedals (gamepad): +1 nose right
+    yaw: { type: 'axis', bindings: [{ control: 'gamepad0/axis2', deadzone: 0.15 }] },
+    // pedal keys E / Q move the pedals at a rate and leave them there; F centres them
+    yawKeys: {
       type: 'axis',
-      bindings: [
-        { negative: 'keyboard/KeyQ', positive: 'keyboard/KeyE' },
-        { control: 'gamepad0/axis2', deadzone: 0.15 },
-      ],
+      bindings: [{ negative: 'keyboard/KeyQ', positive: 'keyboard/KeyE' }],
     },
+    pedalsCenter: { type: 'button', bindings: [{ control: 'keyboard/KeyF' }] },
     // throttle lever: ArrowUp / ArrowDown move it (rate); right stick up on the gamepad
     throttle: {
       type: 'axis',

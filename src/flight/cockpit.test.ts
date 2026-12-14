@@ -29,6 +29,8 @@ const IDLE: PilotCommands = {
   rollKeys: 0,
   stickCenter: false,
   yaw: 0,
+  yawKeys: 0,
+  pedalsCenter: false,
   throttle: 0,
   throttleAbsolute: false,
   rpm: 0,
@@ -136,6 +138,43 @@ describe('pedals', () => {
     const full = hold(1, 1);
     expect(hold(0, 0.4, full).pedals).toBeCloseTo(0.4, 6);
     expect(hold(0, 1, full).pedals).toBe(0);
+  });
+});
+
+describe('pedal keys', () => {
+  function keys(
+    yawKeys: number,
+    seconds: number,
+    start = initialCockpit(D7, 'ground'),
+    extra: Partial<PilotCommands> = {},
+  ) {
+    let c = start;
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      c = updateCockpit(c, { ...IDLE, ...extra, yawKeys }, D7, DT);
+    }
+    return c;
+  }
+
+  it('move the pedals at 1 per second and leave them where released', () => {
+    const pressed = keys(1, 0.3);
+    expect(pressed.pedals).toBeCloseTo(0.3, 6);
+    expect(keys(0, 2, pressed).pedals).toBeCloseTo(0.3, 6);
+    expect(keys(-1, 0.5, pressed).pedals).toBeCloseTo(-0.2, 6);
+  });
+
+  it('F centres them, as fast as the feet move', () => {
+    const full = keys(1, 1.2);
+    expect(full.pedals).toBe(1);
+    const once = updateCockpit(full, { ...IDLE, pedalsCenter: true }, D7, DT);
+    expect(once.pedalsHeld).toBe(0);
+    expect(keys(0, 0.4, once).pedals).toBeCloseTo(1 - 1.5 * (0.4 + DT), 6);
+    expect(keys(0, 1, once).pedals).toBe(0);
+  });
+
+  it('the gamepad pedal axis adds to where the keys left them', () => {
+    const held = keys(1, 0.3);
+    expect(keys(0, 1, held, { yaw: 0.5 }).pedals).toBeCloseTo(0.8, 6);
+    expect(keys(0, 1, held, { yaw: 1 }).pedals).toBe(1);
   });
 });
 

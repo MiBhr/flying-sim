@@ -1,28 +1,49 @@
 import { Collider, Forces, RigidBody } from '@usf/physics';
 import { Renderable } from '@usf/render';
 import { createWorld, LocalTransform } from '@usf/world';
+import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { AIRFIELDS } from './airfields.js';
 import { loadAirframe } from './flight/airframes.test-helpers.js';
 import { flatGround } from './flight/ground.js';
 import { AircraftState } from './flight/state.js';
 import { airStart, applyStart } from './flight/system.js';
-import { createScene, GROUND_LEVEL } from './scene.js';
+import { createScene, GROUND_LEVEL, runwayKind } from './scene.js';
 
 const airframe = await loadAirframe('fokker_d7');
 const start = airStart(airframe, flatGround(GROUND_LEVEL));
 
 describe('scene', () => {
-  it('the runway is drawn on the ground at the origin and has no collider (the ground carries the aircraft)', () => {
+  it('a strip per airfield, at its origin turned to its heading, drawn only (no collider)', () => {
     const world = createWorld();
     const scene = createScene(world, { airframe, start });
-    expect(world.get(scene.runway, Renderable)?.kind).toBe('runway');
-    expect(world.get(scene.runway, LocalTransform)?.position).toEqual({
-      x: 0,
-      y: GROUND_LEVEL,
-      z: 0,
+    expect(scene.runways).toHaveLength(AIRFIELDS.length);
+    AIRFIELDS.forEach((a, i) => {
+      const runway = scene.runways[i];
+      if (runway === undefined) {
+        throw new Error('runway');
+      }
+      expect(world.get(runway, Renderable)?.kind).toBe(runwayKind(a.id));
+      const t = world.get(runway, LocalTransform);
+      expect(t?.position).toEqual({ x: a.originX, y: GROUND_LEVEL, z: a.originZ });
+      // local −Z (the take-off direction) points to the heading: north (−Z) turned clockwise
+      const q = t?.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
+      const along = new Quaternion(q.x, q.y, q.z, q.w);
+      const d = new Vector3(0, 0, -1).applyQuaternion(along);
+      const h = (a.headingDeg * Math.PI) / 180;
+      expect(d.x).toBeCloseTo(Math.sin(h), 9);
+      expect(d.z).toBeCloseTo(-Math.cos(h), 9);
+      expect(world.has(runway, Collider)).toBe(false);
+      expect(world.has(runway, RigidBody)).toBe(false);
     });
-    expect(world.has(scene.runway, Collider)).toBe(false);
-    expect(world.has(scene.runway, RigidBody)).toBe(false);
+  });
+
+  it('the scenery is drawn only: no collider, the flight model keeps the flat ground', () => {
+    const world = createWorld();
+    const scene = createScene(world, { airframe, start });
+    expect(world.get(scene.scenery, Renderable)?.kind).toBe('scenery');
+    expect(world.has(scene.scenery, Collider)).toBe(false);
+    expect(world.has(scene.scenery, RigidBody)).toBe(false);
   });
 
   it('the craft is the aircraft: AircraftState, inertia 1, its reference mass, Forces', () => {

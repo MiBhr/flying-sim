@@ -3,6 +3,7 @@
 import type { Vec3 } from '@usf/core';
 import { type RendererComponent, type RendererProps, setShadowFlags, useModel } from '@usf/render';
 import { type ReactNode, useLayoutEffect, useMemo } from 'react';
+import type { Part } from '../../flight/damage/parts.js';
 import { useAircraftAnimation } from '../use-animation.js';
 import { AIRCRAFT_ID, bindNodes, MODEL_URL, parseFsim } from './model.js';
 import { pointInModel, showLod } from './view.js';
@@ -16,6 +17,8 @@ export interface FokkerD7RendererOptions {
   readonly onFollowCameraPoint?: (offset: Vec3) => void;
   /** Called once the model is loaded, with `Pt_Eye` and `Pt_Head_Pivot` in the model frame (m). */
   readonly onCockpitPoints?: (points: { readonly eye: Vec3; readonly headPivot: Vec3 }) => void;
+  /** The airframe's parts (damage model): a broken part's nodes are hidden. */
+  readonly parts?: readonly Part[] | undefined;
 }
 
 /**
@@ -23,11 +26,11 @@ export interface FokkerD7RendererOptions {
  * file's contract on load (`parseFsim`, `bindNodes`) and shows exterior LOD0.
  */
 export function createFokkerD7Renderer(options: FokkerD7RendererOptions = {}): RendererComponent {
-  const { onFollowCameraPoint, onCockpitPoints } = options;
+  const { onFollowCameraPoint, onCockpitPoints, parts } = options;
   // biome-ignore lint/correctness/noComponentHookFactories: called once at startup to build the renderer registry, never during render, so the component identity is stable.
   return function FokkerD7Renderer({ entity }: RendererProps): ReactNode {
     const model = useModel(MODEL_ASSET_ID);
-    useAircraftAnimation(model, entity);
+    useAircraftAnimation(model, entity, parts);
     const points = useMemo(() => {
       parseFsim(model.extras('Aircraft'));
       const nodes = bindNodes(model.node);

@@ -135,12 +135,13 @@ describe('touchdown: the gear absorbs a landing, or breaks under the load (spec 
     expect(f.state().status.mode).not.toBe('crashed');
   });
 
+  // with the damage model (spec 2026-12-13 §4) a broken leg is a broken part, not a crash
   it.each(['fokker_d7', 'pzl_los'] as const)(
     '%s, wings level at 4.5 m/s sink: the gear breaks',
     async (id) => {
       const f = await createHeadlessFlight(id, touchdown(4.5), idle);
       f.step(3);
-      expect(f.state().status).toEqual({ mode: 'crashed', reason: 'gear_overload' });
+      expect(f.state().damage.broken.some((p) => /^(Leg_|Gear)/.test(p))).toBe(true);
     },
   );
 });

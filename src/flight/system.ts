@@ -2,15 +2,19 @@
 // aircraft's state into the `Forces` the USF physics integrates; the status system, after the
 // physics, derives flying / on_ground / crashed from the contacts of the step.
 
-import { quatFromAxisAngle, VEC3_ZERO, type Vec3 } from '@usf/core';
+import { type Quat, quatFromAxisAngle, VEC3_ZERO, type Vec3, vec3Add } from '@usf/core';
 import { Forces, RigidBody } from '@usf/physics';
 import type { System } from '@usf/runtime';
 import { type Entity, LocalTransform, type World } from '@usf/world';
 import type { Airframe } from './airframe.js';
 import { isa } from './atmosphere.js';
 import { applyFilters, type CommandFilter, readCommands } from './commands.js';
+import { breaksThisStep } from './damage/break.js';
+import { damagedAirframe } from './damage/damaged-airframe.js';
+import { motionOf, partStrengths, rootLoads } from './damage/strength.js';
 import type { GroundFn } from './ground.js';
 import { angularAccelerationWorld } from './inertia.js';
+import { bodyToWorld, vec3Cross, vec3Length, vec3Sub } from './math.js';
 import {
   advance,
   type Contact,
@@ -19,8 +23,9 @@ import {
   type Kinematics,
   type Loads,
 } from './model.js';
-import { AircraftState, type AircraftStateData } from './state.js';
-import { nextStatus } from './status.js';
+import { NO_OBSTACLES, type ObstacleField } from './obstacles/field.js';
+import { AircraftState, type AircraftStateData, type DamageState, NO_COMMANDS } from './state.js';
+import { type FuselageLoad, nextStatus } from './status.js';
 import type { GearState } from './subsystems/gear.js';
 import { solveLevelFlight, stateFromTrim } from './trim.js';
 
@@ -74,10 +79,32 @@ export function groundStart(airframe: Airframe, ground: GroundFn): StartSpec {
   return { kind: 'ground', kinematics, state: initialState(airframe, 'ground') };
 }
 
+/** A part that broke off in the last step (damage model spec §6): where the debris starts. */
+export interface BreakEvent {
+  readonly id: string;
+  /** The part's centre of mass and the aircraft's attitude, world frame. */
+  readonly poseWorld: { readonly position: Vec3; readonly rotation: Quat };
+  readonly velocity: Vec3;
+  readonly angularVelocity: Vec3;
+}
+
 export interface FlightSystem extends System {
   /** Contacts of the last step (read by the status system). */
   lastContacts(): readonly Contact[];
+  /** Parts that broke in the last step (read by the debris system). */
+  lastBreaks(): readonly BreakEvent[];
+  /** The fuselage's load in the last step, with what it can take; undefined without a part model. */
+  lastFuselageLoad(): FuselageLoad | undefined;
 }
+
+/** Still below these speeds for SLEEP_S, a crashed wreck sleeps (assumed). */
+const SLEEP_SPEED_MS = 0.05;
+const SLEEP_RATE_RAD_S = 0.05;
+const SLEEP_S = 3;
+/** Parts listed in `damage.loadShare`. */
+const LOAD_SHARE_COUNT = 5;
+const G0 = 9.80665;
+const ULTIMATE_FACTOR = 1.5;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -115,14 +142,28 @@ export function createFlightSystem(o: {
   readonly start: StartSpec;
   /** The physics system's gravity: the hull contact is solved against it (spec §6.9). */
   readonly gravity: Vec3;
+  /** Buildings and trees (damage model spec §9); none when left out. */
+  readonly obstacles?: ObstacleField;
   readonly filters?: readonly CommandFilter[];
 }): FlightSystem {
-  const { entity, airframe, ground } = o;
+  const { entity, ground } = o;
+  const base = o.airframe;
+  const strengths = partStrengths(base);
+  const n = base.data.structure?.limitLoadFactor;
+  const fuselageUltimateN =
+    base.parts === undefined || n === undefined
+      ? undefined
+      : ULTIMATE_FACTOR * n * base.massKg * G0;
+  const obstacles = o.obstacles ?? NO_OBSTACLES;
   let contacts: readonly Contact[] = [];
-  let lastLoads: Loads | undefined;
+  let breaks: readonly BreakEvent[] = [];
+  let fuselage: FuselageLoad | undefined;
+  let lastLoads: { airframe: Airframe; loads: Loads } | undefined;
   return {
     name: 'flying-sim-flight',
     lastContacts: () => contacts,
+    lastBreaks: () => breaks,
+    lastFuselageLoad: () => fuselage,
     fixedUpdate({ world, input, dt }) {
       const t = world.get(entity, LocalTransform);
       const body = world.get(entity, RigidBody);
@@ -131,22 +172,28 @@ export function createFlightSystem(o: {
       if (t === undefined || body === undefined || forces === undefined || state === undefined) {
         return;
       }
-      const commands = applyFilters(readCommands(input), o.filters ?? [], { status: state.status });
-      if (commands.reset) {
+      const piloted = applyFilters(readCommands(input), o.filters ?? [], { status: state.status });
+      breaks = [];
+      if (piloted.reset) {
         applyStart(world, entity, o.start);
+        body.mass = base.massKg;
         contacts = [];
+        fuselage = undefined;
         lastLoads = undefined;
         return;
       }
-      if (state.status.mode === 'crashed') {
-        // spec §6.9: the aircraft stops; nothing moves it until reset
-        body.type = 'kinematic';
-        body.linearVelocity = VEC3_ZERO;
-        body.angularVelocity = VEC3_ZERO;
+      const crashed = state.status.mode === 'crashed';
+      if (crashed && body.type === 'kinematic') {
+        // the wreck sleeps until reset
         contacts = [];
         return;
       }
-      const k: Kinematics = {
+      // damage model spec §5: after a crash the physics goes on; the pilot's commands do not
+      const commands = crashed ? { ...NO_COMMANDS, engineStop: true } : piloted;
+      let broken: ReadonlySet<string> = new Set(state.damage.broken);
+      let damaged = damagedAirframe(base, broken);
+      let airframe = damaged.airframe;
+      let k: Kinematics = {
         position: t.position,
         rotation: t.rotation,
         velocity: body.linearVelocity,
@@ -154,21 +201,98 @@ export function createFlightSystem(o: {
       };
       const air = isa(t.position.y);
       const step = { dtS: dt, gravity: o.gravity };
-      const before = lastLoads ?? computeLoads(airframe, k, state, air, ground, step);
+      const before =
+        lastLoads?.airframe === airframe
+          ? lastLoads.loads
+          : computeLoads(airframe, k, state, air, ground, step, obstacles);
       const next = advance(airframe, state, commands, k, before, air, dt);
-      const loads = computeLoads(airframe, k, next, air, ground, step);
-      lastLoads = loads;
+      let loads = computeLoads(airframe, k, next, air, ground, step, obstacles);
+
+      // damage model spec §3–§4: the load at each part's attachment against its strength
+      let loadShare: DamageState['loadShare'] = [];
+      fuselage = undefined;
+      const model = airframe.parts;
+      if (model !== undefined && loads.partLoads !== undefined && fuselageUltimateN !== undefined) {
+        const roots = rootLoads(model, loads.partLoads, motionOf(airframe, k, loads));
+        loadShare = model.parts
+          .map((p, i) => {
+            const r = roots[i];
+            const st = strengths[i];
+            const share =
+              r === undefined || st === undefined || broken.has(p.id) || p.kind === 'root'
+                ? 0
+                : Math.max(vec3Length(r.forceN) / st.forceN, vec3Length(r.momentNm) / st.momentNm);
+            return { id: p.id, share };
+          })
+          .filter((e) => e.share > 0)
+          .sort((a, b) => b.share - a.share)
+          .slice(0, LOAD_SHARE_COUNT);
+        const rootLoad = loads.partLoads[model.parts.findIndex((p) => p.kind === 'root')];
+        fuselage = {
+          loadN: rootLoad === undefined ? 0 : vec3Length(rootLoad.forceBodyN),
+          ultimateN: fuselageUltimateN,
+        };
+        const newly = breaksThisStep(model, strengths, roots, broken);
+        if (newly.length > 0) {
+          breaks = newly.flatMap((id) => {
+            const part = model.parts.find((p) => p.id === id);
+            if (part === undefined) {
+              return [];
+            }
+            const arm = bodyToWorld(k.rotation, part.cg);
+            return [
+              {
+                id,
+                poseWorld: { position: vec3Add(k.position, arm), rotation: k.rotation },
+                velocity: vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm)),
+                angularVelocity: k.angularVelocity,
+              },
+            ];
+          });
+          broken = new Set([...broken, ...newly]);
+          const after = damagedAirframe(base, broken);
+          // the centre of mass moves to what is left: the body follows it, with its velocity
+          const shift = bodyToWorld(k.rotation, vec3Sub(after.cgShiftBody, damaged.cgShiftBody));
+          t.position = vec3Add(t.position, shift);
+          body.linearVelocity = vec3Add(body.linearVelocity, vec3Cross(k.angularVelocity, shift));
+          damaged = after;
+          airframe = after.airframe;
+          k = { ...k, position: t.position, velocity: body.linearVelocity };
+          loads = computeLoads(airframe, k, next, air, ground, step, obstacles);
+        }
+      }
+
+      lastLoads = { airframe, loads };
       contacts = loads.contacts;
       forces.force = loads.forceWorld;
       // spec §5.4: RigidBody.inertia = 1, so the "torque" handed to USF is the angular acceleration
       forces.torque = angularAccelerationWorld(
         airframe.inertiaBody,
-        t.rotation,
+        k.rotation,
         loads.torqueWorld,
-        body.angularVelocity,
+        k.angularVelocity,
         loads.rotorMomentumWorld,
       );
-      writeState(world, entity, { ...next, outputs: loads.outputs });
+      body.mass = airframe.massKg;
+
+      // a still wreck sleeps (spec damage §5)
+      const still =
+        crashed &&
+        vec3Length(k.velocity) < SLEEP_SPEED_MS &&
+        vec3Length(k.angularVelocity) < SLEEP_RATE_RAD_S;
+      const stillS = still ? state.damage.stillS + dt : 0;
+      if (stillS >= SLEEP_S) {
+        body.type = 'kinematic';
+        body.linearVelocity = VEC3_ZERO;
+        body.angularVelocity = VEC3_ZERO;
+        forces.force = VEC3_ZERO;
+        forces.torque = VEC3_ZERO;
+      }
+      writeState(world, entity, {
+        ...next,
+        outputs: loads.outputs,
+        damage: { broken: [...broken], cgShiftBody: damaged.cgShiftBody, loadShare, stillS },
+      });
     },
   };
 }
@@ -187,7 +311,13 @@ export function createStatusSystem(o: {
         return;
       }
       const gear = (state.subsystems.gear as GearState | undefined)?.mode ?? 'down_locked';
-      const status = nextStatus(state.status, o.flight.lastContacts(), gear, o.airframe.data);
+      const status = nextStatus(
+        state.status,
+        o.flight.lastContacts(),
+        gear,
+        o.airframe.data,
+        o.flight.lastFuselageLoad(),
+      );
       if (status !== state.status) {
         writeState(world, o.entity, { ...state, status });
       }

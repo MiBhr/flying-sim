@@ -6,7 +6,9 @@ import { RigidBody } from '@usf/physics';
 import { useFrameCallback, useWorld } from '@usf/ui';
 import { type Entity, LocalTransform } from '@usf/world';
 import { type ReactNode, useRef, useState } from 'react';
+import type { Part } from '../flight/damage/parts.js';
 import { AircraftState } from '../flight/state.js';
+import { type DamageView, damageView } from './damage-view.js';
 import { type TelemetryRow, telemetryRows } from './telemetry.js';
 
 const REFRESH_MS = 100;
@@ -21,12 +23,22 @@ function format(v: number): string {
 export function TelemetryPanel({
   craft,
   gravity,
+  parts,
 }: {
   readonly craft: Entity;
   /** m/s², the physics system's gravity. */
   readonly gravity: Vec3;
+  /** The airframe's parts, if it has a damage model: their loads against their strength. */
+  readonly parts?: readonly Part[] | undefined;
 }): ReactNode {
   const world = useWorld();
+  const readDamage = (): DamageView['nearest'] => {
+    const state = world.get(craft, AircraftState);
+    return parts === undefined || state === undefined
+      ? []
+      : damageView(state.damage, parts).nearest;
+  };
+  const [damage, setDamage] = useState(readDamage);
   const read = (): TelemetryRow[] => {
     const state = world.get(craft, AircraftState);
     const body = world.get(craft, RigidBody);
@@ -44,6 +56,7 @@ export function TelemetryPanel({
     if (now - last.current >= REFRESH_MS) {
       last.current = now;
       setRows(read());
+      setDamage(readDamage());
     }
   });
   return (
@@ -76,6 +89,24 @@ export function TelemetryPanel({
           ))}
         </tbody>
       </table>
+      {parts === undefined ? null : (
+        <table className="telemetry-damage">
+          <thead>
+            <tr>
+              <th>Damage</th>
+              <th>load / strength</th>
+            </tr>
+          </thead>
+          <tbody>
+            {damage.map((d) => (
+              <tr key={d.label}>
+                <th>{d.label}</th>
+                <td className={d.percent >= 80 ? 'engine-mode-off' : undefined}>{d.percent} %</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </details>
   );
 }

@@ -15,7 +15,13 @@ import { loadAirframe, loadFiles } from '../airframes.test-helpers.js';
 import { flatGround } from '../ground.js';
 import { angularAccelerationWorld } from '../inertia.js';
 import type { Mat3 } from '../math.js';
-import { type HullStep, hullContactForce, hullSkipSet } from './hull-contact.js';
+import {
+  groundContactPoints,
+  type HullStep,
+  hullContactForce,
+  hullSkipSet,
+  solveContacts,
+} from './hull-contact.js';
 
 const G = 9.80665;
 const DT = 1 / 60;
@@ -66,6 +72,26 @@ describe('hull contact (velocity-level, spec §6.9)', () => {
     expect(r.forceWorld.y).toBeLessThan(CUBE_MASS * G * 1.2);
     expect(Math.abs(r.forceWorld.x) + Math.abs(r.forceWorld.z)).toBeLessThan(0.01);
     expect(Math.hypot(r.torqueWorld.x, r.torqueWorld.y, r.torqueWorld.z)).toBeLessThan(1e-3);
+  });
+
+  it('reports each point its own share of the force (they sum to the total)', () => {
+    const step = freeStep(VEC3_ZERO, VEC3_ZERO);
+    const points = groundContactPoints(CUBE, resting, flatGround(0.001), NO_SKIP, step, (i) => i);
+    expect(points).toHaveLength(4);
+    expect(points.every((p) => p.kind === 'hull' && p.tag === p.index)).toBe(true);
+    const r = solveContacts(points, resting, step);
+    expect(r.pointForces).toHaveLength(points.length);
+    const sum = r.pointForces.reduce(
+      (a, f) => ({ x: a.x + f.x, y: a.y + f.y, z: a.z + f.z }),
+      VEC3_ZERO,
+    );
+    expect(sum.x).toBeCloseTo(r.forceWorld.x, 6);
+    expect(sum.y).toBeCloseTo(r.forceWorld.y, 6);
+    expect(sum.z).toBeCloseTo(r.forceWorld.z, 6);
+    for (const f of r.pointForces) {
+      expect(f.y / (r.forceWorld.y / 4)).toBeGreaterThan(0.9);
+      expect(f.y / (r.forceWorld.y / 4)).toBeLessThan(1.1);
+    }
   });
 
   it('a slow slide stops within the step: static friction holds (no creep)', () => {

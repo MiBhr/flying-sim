@@ -26,6 +26,17 @@ describe('validateFlightData', () => {
     expect(() => validateFlightData(dataOf(id), FSIM[id])).not.toThrow();
   });
 
+  it('gives each flying aircraft its limit load factor', () => {
+    expect(dataOf('fokker_d7').structure?.limitLoadFactor).toBe(6);
+    expect(dataOf('pzl_los').structure?.limitLoadFactor).toBe(3.5);
+  });
+
+  it('rejects a limit load factor of 1 or less', () => {
+    const data = dataOf('fokker_d7');
+    const bad = { ...data, structure: { limitLoadFactor: 0.5, source: 'test' } };
+    expect(() => validateFlightData(bad, FSIM.fokker_d7)).toThrow(/structure\.limitLoadFactor/);
+  });
+
   it('rejects a calibration multiplier outside [0.7, 1.4]', () => {
     const data = dataOf('fokker_d7');
     const bad = { ...data, calibration: { ...data.calibration, cd0: 1.5 } };

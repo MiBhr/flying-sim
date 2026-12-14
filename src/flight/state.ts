@@ -43,6 +43,25 @@ export interface FlightOutputs {
   readonly loads: readonly LoadSource[];
 }
 
+/** Damage model state (spec damage §4–§5): written by the flight system. */
+export interface DamageState {
+  /** Ids of the broken parts, in the order they broke. */
+  readonly broken: readonly string[];
+  /** The centre of mass of what is left, in the whole airframe's model frame. */
+  readonly cgShiftBody: Vec3;
+  /** The parts nearest their ultimate load this step: load over ultimate, highest first (top 5). */
+  readonly loadShare: readonly { readonly id: string; readonly share: number }[];
+  /** Seconds the wreck has been still; it sleeps after 3 s. */
+  readonly stillS: number;
+}
+
+export const NO_DAMAGE: DamageState = {
+  broken: [],
+  cgShiftBody: { x: 0, y: 0, z: 0 },
+  loadShare: [],
+  stillS: 0,
+};
+
 export interface AircraftStateData {
   readonly commands: PilotCommands;
   readonly cockpit: CockpitControls;
@@ -51,6 +70,7 @@ export interface AircraftStateData {
   readonly aero: { readonly downwashRad: number };
   readonly status: FlightStatus;
   readonly outputs: FlightOutputs;
+  readonly damage: DamageState;
 }
 
 /** Spec §6.10: emitted by the collision system (built with the second vehicle). */
@@ -84,6 +104,8 @@ export const NO_COMMANDS: PilotCommands = {
   rollKeys: 0,
   stickCenter: false,
   yaw: 0,
+  yawKeys: 0,
+  pedalsCenter: false,
   throttle: 0,
   throttleAbsolute: false,
   rpm: 0,
@@ -105,6 +127,7 @@ export const AircraftState: ComponentType<AircraftStateData> = defineComponent<A
       stick: { pitch: 0, roll: 0 },
       stickHeld: { pitch: 0, roll: 0 },
       pedals: 0,
+      pedalsHeld: 0,
       throttle: [],
       rpmLever: [],
       magnetos: [],
@@ -119,5 +142,6 @@ export const AircraftState: ComponentType<AircraftStateData> = defineComponent<A
     aero: { downwashRad: 0 },
     status: { mode: 'flying' },
     outputs: EMPTY_OUTPUTS,
+    damage: NO_DAMAGE,
   },
 );

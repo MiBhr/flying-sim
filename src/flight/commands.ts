@@ -17,8 +17,12 @@ export interface PilotCommands {
   readonly rollKeys: number;
   /** Puts the held stick back in the middle. */
   readonly stickCenter: boolean;
-  /** [−1, 1]; +1 nose right. */
+  /** [−1, 1]; +1 nose right. The pedal axis (a gamepad): it adds to the held pedals. */
   readonly yaw: number;
+  /** Pedal keys, a rate −1 … +1 (signs of `yaw`): they move the held pedals, which stay put. */
+  readonly yawKeys: number;
+  /** Puts the held pedals back in the middle. */
+  readonly pedalsCenter: boolean;
   /** Lever rate −1 … +1, or the lever position [0, 1] when `throttleAbsolute`. */
   readonly throttle: number;
   readonly throttleAbsolute: boolean;
@@ -57,6 +61,8 @@ export function readCommands(input: InputReader): PilotCommands {
     rollKeys: axis(input, 'rollKeys'),
     stickCenter: input.pressed('stickCenter'),
     yaw: axis(input, 'yaw'),
+    yawKeys: axis(input, 'yawKeys'),
+    pedalsCenter: input.pressed('pedalsCenter'),
     throttle: axis(input, 'throttle'),
     throttleAbsolute: false,
     rpm: axis(input, 'rpm'),

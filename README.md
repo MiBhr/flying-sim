@@ -46,14 +46,16 @@ In an existing clone without the submodule: `git submodule update --init`.
 | W / S | stick forward / back; it moves while held (full travel in 2 s) and stays where you leave it |
 | A / D | stick left / right, likewise |
 | Space | centre the stick |
-| Q / E | left / right pedal (back to centre when released) |
+| Q / E | left / right pedal; they move while held (full travel in 1 s) and stay where you leave them |
+| F | centre the pedals |
 | ↑ / ↓ | throttle up / down |
 | ← / → | rpm lever (constant-speed propellers) |
 | M, N (held), O | magnetos on / off, starter, stop the engines |
 | B | brakes (the first press releases the parking brake) |
 | G, Z / X, , / . | gear, flaps up / down, trim nose down / up (where fitted) |
-| R | reset |
+| R | reset (a whole aircraft again, debris cleared) |
 | gamepad left stick | stick, added to where the keys hold it |
+| gamepad right stick, left / right | pedals, added to where the keys hold them |
 | C | next camera (follow, cockpit, chase, orbit, free) |
 | [ / ], mouse drag | turn around the aircraft (orbit camera) |
 | ' / \, mouse drag | tilt (orbit camera) |
@@ -62,6 +64,47 @@ In an existing clone without the submodule: `git submodule update --init`.
 | H | look straight ahead (cockpit camera) |
 | V | force and moment vectors: main (weight, total, airflow, moments) → every source from 3 % of the weight → off |
 | PgUp / PgDn | seat up / down, ±10 cm (cockpit camera) |
+
+## Map
+
+Flat ground (the flight model has no terrain yet) with two grass airfields:
+
+- **Home** (ground start, `?start=ground`): 800 m × 60 m, take-off to the north (000°), a landing
+  T, canvas and arched hangars, a control hut and sheds west of the strip, a farm east of it.
+- **Farm strip**: 10 km from home on a bearing of 143° (south-east), 600 m × 40 m, take-off to
+  070° or 250°, mown across the strip, with a barn, a farmhouse, an aircraft shed and a windsock
+  (hanging limp: the air is calm).
+
+The map in the bottom right corner is a north-up topographic overview centred on the aircraft:
+woods, hedgerows and single trees, the strips and buildings, a 1 km grid, the heading, a scale
+bar and, at its edge, an arrow with the distance to an airfield out of view. Click it to change
+the scale (3 km, 8 km, 20 km across).
+
+Trees over 20 km × 20 km round both: hedgerows, copses and single trees. None stands in an
+airfield's clear zone (±75 m home, ±55 m farm, and 60 m past each end) or reaches its 1:20
+approach and take-off surfaces (`src/obstacle-limits.ts`). Buildings and tree trunks are solid:
+the aircraft and its debris strike them; a crown only drags on the wing passing through it.
+
+## Damage
+
+The airframe is made of parts (wings, tailplane, fin, engine mount, undercarriage, legs,
+propellers) taken from the colliders model. Each part has a strength of 1.5 times the largest
+load its design conditions (manoeuvres to the limit load factor, landings, ground handling) put on
+its root, and it breaks when the loads on it in flight, on the ground or against an obstacle pass
+that. A contact stops the aircraft at once, but the structure takes the impact while it gives way
+(about 10 cm), so a slow touch loads it far less than a fast blow. Nothing breaks at a set speed or
+sink rate: a hard landing breaks a leg, a gear-up landing slides on the belly, a hard wingtip
+strike breaks the wing, a nose-over breaks the propeller, a pull far past the limit load folds the
+wings.
+
+A broken part leaves the aircraft: its lift, drag, mass and contact points go, so the rest flies
+(or rolls) on as what is left, and it falls as a piece of debris (up to 12 at a time) beside the
+wreck. The aircraft is crashed when the fuselage itself is loaded past its strength (an airframe
+impact, or a collision against a building or tree); the wreck still moves until it comes to rest.
+
+The status line lists the parts lost, the engine panel shows BROKEN for an engine whose propeller
+or mount is gone, and the telemetry panel lists the five most loaded parts as a share of their
+strength (red from 80 %). R resets the aircraft whole, with the debris cleared.
 
 ## Licence and distribution
 

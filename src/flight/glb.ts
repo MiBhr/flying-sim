@@ -3,6 +3,7 @@
 // and in the browser. Only what the aircraft files use (TRS nodes, float32 POSITION).
 
 import { type Quat, quatRotateVec3, type Vec3 } from '@usf/core';
+import { type Primitive, type PrimitiveShape, quatFromEulerDeg } from './damage/primitive.js';
 
 export interface GltfNode {
   readonly name?: string;
@@ -153,4 +154,42 @@ export function meshPositions(glb: Glb, nodeName: string): readonly Vec3[] {
     }
   }
   return points;
+}
+
+const PRIMITIVE_NAME = /^COL_(.+)_(box|capsule|sphere)$/;
+
+function extrasVec(e: Readonly<Record<string, unknown>>, key: string, name: string): Vec3 {
+  const v = e[key] as { x?: unknown; y?: unknown; z?: unknown } | undefined;
+  if (
+    v === undefined ||
+    typeof v.x !== 'number' ||
+    typeof v.y !== 'number' ||
+    typeof v.z !== 'number'
+  ) {
+    throw new Error(`glb: collider "${name}" has no extras.${key}`);
+  }
+  return { x: v.x, y: v.y, z: v.z };
+}
+
+/**
+ * The part primitives of a colliders file (damage model spec §1): every `COL_<Name>_<shape>` node
+ * but `COL_Bounds_*`, with its offset, orientation (XYZ Euler, degrees) and full size.
+ */
+export function colliderPrimitives(glb: Glb): readonly Primitive[] {
+  const out: Primitive[] = [];
+  for (const node of glb.json.nodes) {
+    const m = PRIMITIVE_NAME.exec(node.name ?? '');
+    if (m === null || m[1] === 'Bounds' || node.extras === undefined) {
+      continue;
+    }
+    const name = m[1] as string;
+    out.push({
+      name,
+      shape: m[2] as PrimitiveShape,
+      center: extrasVec(node.extras, 'offset', name),
+      rotation: quatFromEulerDeg(extrasVec(node.extras, 'orientation_deg', name)),
+      size: extrasVec(node.extras, 'size', name),
+    });
+  }
+  return out;
 }

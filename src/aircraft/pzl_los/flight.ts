@@ -111,6 +111,10 @@ export const FLIGHT_DATA: AircraftFlightData = {
     source:
       'assumed: both Pegasus propellers turn the same way, so their torque reaction and slipstream swirl add up; ground-adjustable aileron and rudder tabs set for hands-off flight at cruise (345 km/h, 1000 m). Wing incidence difference and fin offset computed together for zero roll and yaw moment at that trim, as for the D.VII',
   },
+  structure: {
+    limitLoadFactor: 3.5,
+    source: 'assumed: medium bomber category; to be checked against a primary source',
+  },
   cruiseKmh: 345,
   published: [
     {

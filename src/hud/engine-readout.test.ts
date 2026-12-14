@@ -14,6 +14,13 @@ const d7 = await loadAirframe('fokker_d7');
 const los = await loadAirframe('pzl_los');
 
 describe('engineReadout', () => {
+  it('a propeller or engine mount broken off: the engine reads BROKEN', () => {
+    const s = initialState(los, 'air');
+    const rows = engineReadout(los, { ...s, damage: { ...s.damage, broken: ['Prop_2'] } });
+    expect(rows.map((r) => r.mode)).toEqual([rows[0]?.mode, 'BROKEN']);
+    expect(rows[0]?.mode).not.toBe('BROKEN');
+  });
+
   it('fokker_d7 on a ground start: one engine, off, 0 rpm, throttle 0 %, magnetos off', () => {
     const rows = engineReadout(d7, initialState(d7, 'ground'));
     expect(rows).toEqual([

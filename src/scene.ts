@@ -1,11 +1,13 @@
-// The scene: a static ground, the grass strip drawn on it (src/runway.ts) and the aircraft. An aircraft with flight data is a dynamic body
+// The scene: a static ground, the airfields' grass strips drawn on it (src/airfields.ts), the
+// scenery round them (src/scenery.ts) and the aircraft. An aircraft with flight data is a dynamic body
 // moved by the flight model (src/flight); one without is a kinematic body at the start point, so
 // its model can still be viewed. World changes from the UI go through `loop.schedule` (USF A-5).
 
-import type { Vec3 } from '@usf/core';
+import { quatFromAxisAngle, type Vec3 } from '@usf/core';
 import { Collider, Forces, RigidBody } from '@usf/physics';
 import { Renderable } from '@usf/render';
 import { type Entity, LocalTransform, type World } from '@usf/world';
+import { AIRFIELDS, airfieldYawRad } from './airfields.js';
 import type { Airframe } from './flight/airframe.js';
 import { applyStart, type StartSpec } from './flight/system.js';
 
@@ -22,14 +24,24 @@ export const CRAFT_START: Vec3 = { x: 0, y: GROUND_LEVEL + 1000, z: 0 };
 
 export interface Scene {
   readonly ground: Entity;
-  /** Drawn only (no collider): the ground under it carries the aircraft. */
-  readonly runway: Entity;
+  /**
+   * One per airfield (AIRFIELDS, same order), at its origin turned to its heading; drawn only (no
+   * collider): the ground under it carries the aircraft.
+   */
+  readonly runways: readonly Entity[];
+  /** Buildings and trees (src/scenery.ts): drawn only, no collider. */
+  readonly scenery: Entity;
   readonly craft: Entity;
 }
 
 export interface FlyingCraft {
   readonly airframe: Airframe;
   readonly start: StartSpec;
+}
+
+/** `Renderable.kind` of an airfield's strip. */
+export function runwayKind(airfieldId: string): string {
+  return `runway_${airfieldId}`;
 }
 
 /** Creates the scene; called once before the loop starts (outside a step). */
@@ -45,16 +57,26 @@ export function createScene(world: World, flying?: FlyingCraft): Scene {
   world.add(ground, RigidBody, { type: 'static' });
   world.add(ground, Renderable, { kind: 'ground' });
 
-  const runway = world.createEntity();
-  world.add(runway, LocalTransform, { position: { x: 0, y: GROUND_LEVEL, z: 0 } });
-  world.add(runway, Renderable, { kind: 'runway' });
+  const runways = AIRFIELDS.map((a) => {
+    const runway = world.createEntity();
+    world.add(runway, LocalTransform, {
+      position: { x: a.originX, y: GROUND_LEVEL, z: a.originZ },
+      rotation: quatFromAxisAngle({ x: 0, y: 1, z: 0 }, airfieldYawRad(a)),
+    });
+    world.add(runway, Renderable, { kind: runwayKind(a.id) });
+    return runway;
+  });
+
+  const scenery = world.createEntity();
+  world.add(scenery, LocalTransform, { position: { x: 0, y: GROUND_LEVEL, z: 0 } });
+  world.add(scenery, Renderable, { kind: 'scenery' });
 
   const craft = world.createEntity();
   world.add(craft, LocalTransform, { position: CRAFT_START });
   world.add(craft, Renderable, { kind: 'craft' });
   if (flying === undefined) {
     world.add(craft, RigidBody, { type: 'kinematic' });
-    return { ground, runway, craft };
+    return { ground, runways, scenery, craft };
   }
   // spec §5.4: inertia 1, so the flight system hands USF the angular acceleration as the torque
   world.add(craft, RigidBody, {
@@ -66,5 +88,5 @@ export function createScene(world: World, flying?: FlyingCraft): Scene {
   });
   world.add(craft, Forces);
   applyStart(world, craft, flying.start);
-  return { ground, runway, craft };
+  return { ground, runways, scenery, craft };
 }

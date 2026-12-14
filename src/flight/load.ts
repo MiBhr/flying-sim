@@ -2,8 +2,10 @@
 // node positions from `<id>.glb`, the `COL_Hull` contact points from `<id>_colliders.glb`.
 
 import type { Vec3 } from '@usf/core';
+import { type PartMesh, partMeshes } from './damage/part-meshes.js';
+import type { Primitive } from './damage/primitive.js';
 import { type FsimPhysics, parsePhysicsFsim } from './fsim.js';
-import { meshPositions, nodePositions, readGlb } from './glb.js';
+import { colliderPrimitives, meshPositions, nodePositions, readGlb } from './glb.js';
 
 export interface LoadedAircraftFiles {
   readonly fsim: FsimPhysics;
@@ -13,13 +15,18 @@ export interface LoadedAircraftFiles {
   readonly hull: readonly Vec3[];
   /** Every hull point inside `fsim.boundsM` widened by the hull tolerance (spec §6.9). */
   readonly hullValid: boolean;
+  /** Part primitives of the colliders file (damage model spec §1). */
+  readonly primitives: readonly Primitive[];
+  /** The visual model's meshes matched to parts (damage model spec §5.4, §7). */
+  readonly partMeshes: readonly PartMesh[];
 }
 
 export function parseAircraftFiles(model: Uint8Array, colliders: Uint8Array): LoadedAircraftFiles {
   const visual = readGlb(model);
   const root = visual.json.nodes.find((n) => n.extras?.fsim !== undefined);
   const fsim = parsePhysicsFsim(root?.extras);
-  const hull = meshPositions(readGlb(colliders), 'COL_Hull');
+  const collidersGlb = readGlb(colliders);
+  const hull = meshPositions(collidersGlb, 'COL_Hull');
   const tol = fsim.colliders.hullToleranceM;
   const { min, max } = fsim.boundsM;
   const hullValid = hull.every(
@@ -31,7 +38,17 @@ export function parseAircraftFiles(model: Uint8Array, colliders: Uint8Array): Lo
       p.z >= min.z - tol &&
       p.z <= max.z + tol,
   );
-  return { fsim, nodes: nodePositions(visual.json), hull, hullValid };
+  return {
+    fsim,
+    nodes: nodePositions(visual.json),
+    hull,
+    hullValid,
+    primitives: colliderPrimitives(collidersGlb),
+    partMeshes: partMeshes(
+      visual,
+      new Set(fsim.engines.flatMap((e) => (e.disc === undefined ? [] : [e.disc]))),
+    ),
+  };
 }
 
 /** Browser loader: fetches `/models/<id>/<id>.glb` and `_colliders.glb`. */

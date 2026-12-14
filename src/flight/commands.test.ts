@@ -26,6 +26,8 @@ describe('readCommands', () => {
       rollKeys: 0,
       stickCenter: false,
       yaw: 0,
+      yawKeys: 0,
+      pedalsCenter: false,
       throttle: 0,
       throttleAbsolute: false,
       rpm: 0,
@@ -69,6 +71,11 @@ describe('readCommands', () => {
   it('the stick keys are a rate of their own, apart from the stick axes', () => {
     const c = readCommands(reader({ pitchKeys: -1, rollKeys: 1 }, [], ['stickCenter']));
     expect(c).toMatchObject({ pitch: 0, roll: 0, pitchKeys: -1, rollKeys: 1, stickCenter: true });
+  });
+
+  it('the pedal keys are a rate of their own, apart from the pedal axis', () => {
+    const c = readCommands(reader({ yawKeys: 1, yaw: -0.5 }, [], ['pedalsCenter']));
+    expect(c).toMatchObject({ yaw: -0.5, yawKeys: 1, pedalsCenter: true });
   });
 
   it('clamps axes to [−1, 1]', () => {

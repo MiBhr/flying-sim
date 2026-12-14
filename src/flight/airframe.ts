@@ -3,6 +3,7 @@
 
 import type { Vec3 } from '@usf/core';
 import type { AircraftFlightData, EngineData } from './aircraft-data.js';
+import type { PartModel } from './damage/parts.js';
 import type {
   ControlKind,
   FsimControl,
@@ -80,6 +81,8 @@ export interface EngineElement {
   readonly thrustDir: Vec3;
   /** Unit spin axis; the shaft turns about `fsim.spinSign · spinAxis`. */
   readonly spinAxis: Vec3;
+  /** Its propeller or mount broke off (damage model spec §4): no thrust, the shaft stops. */
+  readonly broken?: boolean;
   readonly diameterM: number;
 }
 
@@ -102,6 +105,8 @@ export interface GearLegElement {
    * speed (spec §6.9).
    */
   readonly ultimateLoadN: number;
+  /** Broken off (damage model spec §4): no force; its wheel's hull points are not skipped. */
+  readonly broken?: boolean;
   /**
    * Largest friction force per m/s of sliding, N·s/m: the low-speed friction gradient that the
    * explicit 1/60 s step integrates without oscillating (spec §6.7).
@@ -133,11 +138,16 @@ export interface Airframe {
   readonly groundPitchRad: number;
   /** `COL_Hull` contact points, model frame. */
   readonly hull: readonly Vec3[];
-  /** The hull lies within the model bounds; hull contact is used only then (spec §6.9). */
+  /**
+   * Hull contact is used only when this holds (spec §6.9): the exported hull lies within the model
+   * bounds, or it was replaced by the part primitives' corners (damage model).
+   */
   readonly hullValid: boolean;
   readonly controls: readonly FsimControl[];
   readonly downwash: DownwashLink | undefined;
   readonly nodes: ReadonlyMap<string, Vec3>;
   readonly data: AircraftFlightData;
   readonly fsim: FsimPhysics;
+  /** Breakable parts (damage model spec §1); undefined without part primitives or `structure`. */
+  readonly parts?: PartModel;
 }

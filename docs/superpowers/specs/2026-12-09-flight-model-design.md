@@ -379,6 +379,18 @@ a reason to widen the range.
   writing forces, the body is set `kinematic`), a `FlightStatus` (`flying` / `on_ground` /
   `crashed`, with the reason) is exposed for the UI, and the reset action puts the aircraft back
   at its start (§7). No damage model, no debris.
+  *Amended 2026-12-13 (owner; damage model, `2026-12-13-damage-model-design.md`):* for an
+  aircraft with a part model (`structure.limitLoadFactor` in its flight data and `COL_*` part
+  primitives) the rules above give way to the parts' strength. Each step every part's root load
+  (the subtree's external loads less its mass times the aircraft's motion) is checked against its
+  ultimate strength, 1.5 × its largest load over the design conditions; past it, the part and its
+  children break off, one failure per step, and the airframe loses their strips, hull points,
+  engines, legs, mass and inertia. A broken leg is a broken part, not a crash; there is no crash at
+  a set impact speed. The aircraft crashes only when the load on its fuselage passes
+  1.5 × n_limit × m × g (`airframe_impact`). No freeze: after a crash the physics goes on (engines
+  stopped, the pilot's commands ignored), and the wreck sleeps (`kinematic`) once it has been still
+  for 3 s. R restores the whole aircraft. An aircraft whose `COL_Hull` is unusable touches the
+  ground with its parts' primitive corners instead. Without a part model the rules above stand.
 - A validation check, run by a test per aircraft and logged as a warning at load (the aircraft
   still flies): every hull point lies inside `fsim.bounds_m` widened by `hull_tolerance_m`. **At the time of writing every colliders file fails it**: the hulls reach
   past the airframe (Fokker D.VII: x ±5.12 m against `bounds_m` ±4.45 m; PZL.37: ±11.2 against

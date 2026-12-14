@@ -1,4 +1,4 @@
-// Draws the grass strip (src/runway.ts) as three flat meshes on the entity's ground plane: the
+// Draws an airfield's grass strip (src/runway.ts) as three flat meshes on the entity's ground plane: the
 // mown grass, its darker mowing bands and the white markers. All receive the Sun's shadow.
 //
 // The strip is coplanar with the ground, and the ground's top face is one 100 km triangle pair:
@@ -8,17 +8,15 @@
 // without a depth test (it still writes depth), then everything else (render order 0, e.g. the
 // aircraft) tested against it. Safe because the world is flat and the camera stays above it.
 
-import type { RendererProps } from '@usf/render';
+import type { RendererComponent, RendererProps } from '@usf/render';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import { AlwaysDepth, BufferAttribute, BufferGeometry } from 'three';
-import { RUNWAY, type RunwayRect, runwayLayout } from './runway.js';
+import type { Airfield } from './airfields.js';
+import { type RunwayRect, runwayLayout } from './runway.js';
 
-/** Mown grass, lighter than the meadow (`ground` in src/renderers.tsx). */
 /** Render order of the ground: before the strip layers (−3 … −1) and every object (0). */
 export const GROUND_RENDER_ORDER = -4;
 
-const SURFACE_COLOUR = '#7c9a5c';
-const BAND_COLOUR = '#6c8a4f';
 /** Whitewashed boards and canvas. */
 const MARKER_COLOUR = '#e9e7dc';
 
@@ -56,15 +54,27 @@ function Layer(props: {
   );
 }
 
-export function RunwayRenderer(_props: RendererProps): ReactNode {
+/**
+ * The strip of `airfield` in its own frame; the entity's transform places it (the airfield's
+ * origin and heading, src/scene.ts). Mown grass lighter than the meadow (`ground` in
+ * src/renderers.tsx).
+ */
+export function createRunwayRenderer(airfield: Airfield): RendererComponent {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once at startup to build the renderer registry, never during render, so the component identity is stable.
+  return function RunwayRenderer(_props: RendererProps): ReactNode {
+    return <Strip airfield={airfield} />;
+  };
+}
+
+function Strip({ airfield }: { readonly airfield: Airfield }): ReactNode {
   const geometries = useMemo(() => {
-    const layout = runwayLayout(RUNWAY);
+    const layout = runwayLayout(airfield.runway, airfield.look);
     return {
       surface: rectsGeometry([layout.surface]),
       bands: rectsGeometry(layout.bands),
       markers: rectsGeometry(layout.markers),
     };
-  }, []);
+  }, [airfield]);
   useEffect(
     () => () => {
       for (const g of Object.values(geometries)) {
@@ -75,8 +85,8 @@ export function RunwayRenderer(_props: RendererProps): ReactNode {
   );
   return (
     <group>
-      <Layer geometry={geometries.surface} colour={SURFACE_COLOUR} layer={1} />
-      <Layer geometry={geometries.bands} colour={BAND_COLOUR} layer={2} />
+      <Layer geometry={geometries.surface} colour={airfield.look.surfaceColour} layer={1} />
+      <Layer geometry={geometries.bands} colour={airfield.look.bandColour} layer={2} />
       <Layer geometry={geometries.markers} colour={MARKER_COLOUR} layer={3} />
     </group>
   );

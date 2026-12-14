@@ -61,3 +61,48 @@ describe('nextStatus', () => {
     expect(nextStatus(flying, [hull(-1.5)], 'down_locked', soft).mode).toBe('crashed');
   });
 });
+
+describe('nextStatus with a damage model (damage spec §5)', () => {
+  const flying = { mode: 'flying' } as const;
+  const fuselage = (loadN: number) => ({ loadN, ultimateN: 1000 });
+
+  it('a fast hull contact, an overloaded leg or gear-up contact alone is no crash', () => {
+    expect(nextStatus(flying, [hull(-5)], 'down_locked', DATA, fuselage(10))).toEqual({
+      mode: 'on_ground',
+    });
+    expect(
+      nextStatus(flying, [gear(-1, { overload: 1.5 })], 'down_locked', DATA, fuselage(10)),
+    ).toEqual({ mode: 'on_ground' });
+    expect(nextStatus(flying, [hull(-1)], 'up_locked', DATA, fuselage(10))).toEqual({
+      mode: 'on_ground',
+    });
+  });
+
+  it('the fuselage loaded past its ultimate load: airframe impact', () => {
+    expect(nextStatus(flying, [hull(-1)], 'down_locked', DATA, fuselage(1001))).toEqual({
+      mode: 'crashed',
+      reason: 'airframe_impact',
+    });
+  });
+
+  it('no contact: flying', () => {
+    expect(nextStatus({ mode: 'on_ground' }, [], 'down_locked', DATA, fuselage(0))).toEqual({
+      mode: 'flying',
+    });
+  });
+
+  const obstacle = { kind: 'obstacle' as const, index: 0, normalSpeedMs: -10 };
+
+  it('touching a tree or a building is not being on the ground', () => {
+    expect(nextStatus(flying, [obstacle], 'down_locked', DATA, fuselage(10))).toEqual({
+      mode: 'flying',
+    });
+  });
+
+  it('the fuselage overloaded while it meets an obstacle: collision', () => {
+    expect(nextStatus(flying, [obstacle], 'down_locked', DATA, fuselage(1001))).toEqual({
+      mode: 'crashed',
+      reason: 'collision',
+    });
+  });
+});

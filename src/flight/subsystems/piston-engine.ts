@@ -191,6 +191,10 @@ export function createPistonEngine(
       propTorqueNm: 0,
     }),
     update: (s, ctx, dt) => {
+      if (e.broken === true) {
+        // damage model spec §4: the propeller or mount broke off; the engine is wrecked
+        return { ...s, mode: 'off', crankTimeS: 0, shaftRadS: 0, thrustN: 0, propTorqueNm: 0 };
+      }
       const { mode, crankTimeS } = nextMode(s, ctx, dt);
       const drive =
         mode === 'running'

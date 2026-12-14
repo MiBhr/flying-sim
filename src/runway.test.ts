@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FARM_AIRFIELD } from './airfields.js';
 import { RUNWAY, type RunwayRect, runwayLayout } from './runway.js';
 
 const layout = runwayLayout(RUNWAY);
@@ -67,5 +68,32 @@ describe('grass strip', () => {
 
   it('no two markers overlap', () => {
     expect(noneOverlap(layout.markers)).toBe(true);
+  });
+});
+
+describe('farm strip', () => {
+  const farm = runwayLayout(FARM_AIRFIELD.runway, FARM_AIRFIELD.look);
+
+  it('600 m × 40 m, mown in 10 m bands across the strip, every other one darker', () => {
+    expect(farm.surface.widthM).toBe(40);
+    expect(farm.surface.lengthM).toBe(600);
+    expect(farm.bands).toHaveLength(30);
+    for (const b of farm.bands) {
+      expect(b.widthM).toBe(40);
+      expect(b.lengthM).toBe(10);
+      expect(inside(b, farm.surface)).toBe(true);
+    }
+    expect(noneOverlap(farm.bands)).toBe(true);
+  });
+
+  it('small square markers every 100 m along both edges, no landing T', () => {
+    expect(farm.markers.every((m) => m.kind === 'edge')).toBe(true);
+    expect(farm.markers).toHaveLength(12);
+    for (const m of farm.markers) {
+      expect(m.widthM).toBe(2);
+      expect(m.lengthM).toBe(2);
+      expect(inside(m, farm.surface)).toBe(true);
+    }
+    expect(noneOverlap(farm.markers)).toBe(true);
   });
 });

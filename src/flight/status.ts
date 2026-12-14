@@ -8,14 +8,36 @@ import type { GearMode } from './subsystems/gear.js';
 
 const DEFAULT_AIRFRAME_IMPACT_MS = 2;
 
+/** The fuselage's load this step and what it can take (damage model spec §5). */
+export interface FuselageLoad {
+  readonly loadN: number;
+  readonly ultimateN: number;
+}
+
+/**
+ * With a damage model (`fuselage` given) the aircraft is crashed only when the fuselage itself
+ * fails: its load exceeds n_ult × the weight (damage model spec §5); broken gear, wings or
+ * propellers are left to the physics. Without one, the rules of spec §6.9 apply.
+ */
 export function nextStatus(
   prev: FlightStatus,
   contacts: readonly Contact[],
   gearMode: GearMode,
   data: AircraftFlightData,
+  fuselage?: FuselageLoad,
 ): FlightStatus {
   if (prev.mode === 'crashed') {
     return prev;
+  }
+  if (fuselage !== undefined) {
+    if (fuselage.loadN > fuselage.ultimateN) {
+      // damage model §9: against a building or a tree it is a collision
+      return {
+        mode: 'crashed',
+        reason: contacts.some((c) => c.kind === 'obstacle') ? 'collision' : 'airframe_impact',
+      };
+    }
+    return contacts.some((c) => c.kind !== 'obstacle') ? { mode: 'on_ground' } : { mode: 'flying' };
   }
   const impact = data.crash?.airframeImpactMs ?? DEFAULT_AIRFRAME_IMPACT_MS;
   if (contacts.some((c) => c.kind === 'hull' && -c.normalSpeedMs > impact)) {

@@ -86,6 +86,11 @@ export const FLIGHT_DATA: AircraftFlightData = {
     source:
       'assumed: tailplane set on the ground for hands-off level flight near 140 km/h (between best climb and cruise); the D.VII has no in-flight trim. Wing incidence difference and fin offset computed together for zero roll and yaw moment at that trim (engine torque reaction, slipstream swirl, P-factor)',
   },
+  structure: {
+    limitLoadFactor: 6,
+    source:
+      'assumed: 1918 Idflieg strength rules (Bauvorschriften) for single-seat fighters; to be checked against a primary source',
+  },
   cruiseKmh: 160,
   published: [
     {

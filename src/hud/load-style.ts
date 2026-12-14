@@ -11,6 +11,8 @@ const HEAD: readonly (readonly [id: string, label: string, color: string])[] = [
 const TAIL: readonly (readonly [id: string, label: string, color: string])[] = [
   ['gear', 'Gear', '#a1887f'],
   ['hull', 'Hull', '#90a4ae'],
+  ['obstacle', 'Obstacles', '#8d6e63'],
+  ['foliage', 'Foliage', '#9ccc65'],
 ];
 const ENGINE_COLOR = '#ef5350';
 export const WEIGHT_STYLE = { label: 'Weight', color: '#fdd835' } as const;

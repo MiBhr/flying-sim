@@ -6,6 +6,7 @@ const COCKPIT: CockpitControls = {
   stick: { pitch: 0, roll: 0 },
   stickHeld: { pitch: 0, roll: 0 },
   pedals: 0,
+  pedalsHeld: 0,
   throttle: [0],
   rpmLever: [1],
   magnetos: [true],

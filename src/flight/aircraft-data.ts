@@ -160,6 +160,11 @@ export interface AircraftFlightData {
     /** Normal speed at which an airframe (hull) point hitting the ground is a crash, m/s. */
     readonly airframeImpactMs?: number;
   };
+  /**
+   * Airframe strength (damage model spec §2): the limit load factor of the design rules the type
+   * was built to; parts break at 1.5 × the loads it gives. Without it there is no damage model.
+   */
+  readonly structure?: Sourced & { readonly limitLoadFactor: number };
   readonly calibration: Calibration;
 }
 
@@ -218,6 +223,12 @@ export function validateFlightData(data: AircraftFlightData, fsim: FsimPhysics):
   requireSource(data.gear, 'gear');
   if (data.rigging !== undefined) {
     requireSource(data.rigging, 'rigging');
+  }
+  if (data.structure !== undefined) {
+    requireSource(data.structure, 'structure');
+    if (!(Number.isFinite(data.structure.limitLoadFactor) && data.structure.limitLoadFactor > 1)) {
+      fail('structure.limitLoadFactor', 'must be a finite number above 1');
+    }
   }
   if ((data.gear.retractTimeS !== undefined) !== fsim.gear.retractable) {
     fail('gear.retractTimeS', 'must be given exactly for retractable gear');

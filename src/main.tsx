@@ -29,23 +29,30 @@ import {
   aircraftFromSearch,
   searchWithAircraft,
 } from './aircraft-select.js';
+import { AIRFIELDS } from './airfields.js';
 import { cameraFloor, keepAboveGround } from './camera-floor.js';
 import { CAMERA_FAR, CAMERA_FOV, CameraLens } from './camera-lens.js';
 import { type CockpitCamera, createCockpitCamera } from './cockpit-camera.js';
 import { buildAirframe } from './flight/build.js';
+import { createDebrisSystem } from './flight/damage/debris.js';
 import { flatGround } from './flight/ground.js';
 import { fetchAircraftFiles } from './flight/load.js';
-import { AircraftState, type FlightStatus } from './flight/state.js';
+import { obstacleField } from './flight/obstacles/field.js';
+import { obstaclesFromScenery } from './flight/obstacles/from-scenery.js';
+import { AircraftState, type AircraftStateData, type FlightStatus } from './flight/state.js';
 import { airStart, createFlightSystem, createStatusSystem, groundStart } from './flight/system.js';
 import { ControlsPanel } from './hud/controls-panel.js';
+import { damageView } from './hud/damage-view.js';
 import { EnginePanel } from './hud/engine-panel.js';
 import { LoadVectors } from './hud/load-vectors-renderer.js';
+import { MinimapPanel } from './hud/minimap-panel.js';
 import { TelemetryPanel } from './hud/telemetry-panel.js';
 import { INPUT_MAP } from './input-map.js';
 import { createCraftOrbitCamera } from './orbit-camera.js';
 import { createPointFollowCamera, type PointFollowCamera } from './point-follow-camera.js';
 import { assetsFor, createRenderers } from './renderers.js';
 import { CRAFT_START, createScene, GRAVITY, GROUND_LEVEL, type Scene } from './scene.js';
+import { mapTrees } from './scenery.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
@@ -62,6 +69,8 @@ const CLOUD_SETTINGS = {
 // The flight model: aircraft with flight data fly (airborne start, or ?start=ground on the
 // wheels); the others are shown at the start point so their model can still be viewed.
 const ground = flatGround(GROUND_LEVEL);
+// buildings and trees the aircraft and its debris can hit (damage model §9)
+const obstacles = obstacleField(obstaclesFromScenery(AIRFIELDS, mapTrees(), GROUND_LEVEL));
 const flightData = FLIGHT_DATA[aircraft];
 const airframe =
   flightData === undefined
@@ -93,9 +102,20 @@ function flightSystems(): System[] {
     ground,
     start,
     gravity: GRAVITY,
+    obstacles,
   });
+  const base = airframe;
   return [
     flight,
+    // broken-off parts (damage model §6): after the flight system's breaks, before the physics
+    createDebrisSystem({
+      entity: scene.craft,
+      airframe: () => base,
+      flight,
+      ground,
+      gravity: GRAVITY,
+      obstacles,
+    }),
     createPhysicsSystem(createBasicIntegrator(), { gravity: GRAVITY }),
     createStatusSystem({ entity: scene.craft, airframe, flight }),
   ];
@@ -219,6 +239,7 @@ const renderers = createRenderers(
   {
     onFollowCameraPoint: (offset) => followCamera.setOffset(offset),
     onCockpitPoints: (points) => cockpitCamera.setPoints(points),
+    parts: airframe?.parts?.parts,
   },
   airframe === undefined
     ? undefined
@@ -258,26 +279,33 @@ function AircraftPicker({ current }: { readonly current: AircraftId }): ReactNod
   );
 }
 
-function statusText(status: FlightStatus | undefined): string {
+function statusText(state: AircraftStateData | undefined): string {
+  const status: FlightStatus | undefined = state?.status;
   if (status === undefined) {
     return `no flight data for ${aircraft} yet`;
   }
+  // damage model §8: what broke off, in the order it broke
+  const lost =
+    state === undefined || airframe?.parts === undefined
+      ? ''
+      : damageView(state.damage, airframe.parts.parts).lost;
+  const losses = lost === '' ? '' : ` · lost: ${lost}`;
   switch (status.mode) {
     case 'on_ground':
-      return 'on ground';
+      return `on ground${losses}`;
     case 'flying':
-      return 'flying';
+      return `flying${losses}`;
     case 'crashed':
-      return `CRASHED — ${(status.reason ?? 'unknown').replaceAll('_', ' ')} (R to reset)`;
+      return `CRASHED — ${(status.reason ?? 'unknown').replaceAll('_', ' ')}${losses} (R to reset)`;
   }
 }
 
-/** One line: on ground / flying / crashed (with the reason), updated when it changes. */
+/** One line: on ground / flying / crashed (with the reason) and the parts lost, updated when it changes. */
 function StatusLine({ craft }: { readonly craft: Entity }): ReactNode {
   const world = useWorld();
-  const [text, setText] = useState(() => statusText(world.get(craft, AircraftState)?.status));
+  const [text, setText] = useState(() => statusText(world.get(craft, AircraftState)));
   useFrameCallback(() => {
-    const next = statusText(world.get(craft, AircraftState)?.status);
+    const next = statusText(world.get(craft, AircraftState));
     if (next !== text) {
       setText(next);
     }
@@ -306,7 +334,10 @@ createRoot(container).render(
       <StatusLine craft={scene.craft} />
       {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}
       {airframe === undefined ? null : <ControlsPanel airframe={airframe} craft={scene.craft} />}
-      {airframe === undefined ? null : <TelemetryPanel craft={scene.craft} gravity={GRAVITY} />}
+      {airframe === undefined ? null : (
+        <TelemetryPanel craft={scene.craft} gravity={GRAVITY} parts={airframe.parts?.parts} />
+      )}
+      <MinimapPanel craft={scene.craft} />
       <p className="credits">{BRIGHT_STARS.licence}</p>
     </UsfProvider>
   </StrictMode>,

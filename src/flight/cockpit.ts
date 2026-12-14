@@ -9,7 +9,10 @@ export interface CockpitControls {
   readonly stick: { readonly pitch: number; readonly roll: number };
   /** Where the stick keys left the stick, [−1, 1]; it stays there until moved or centred. */
   readonly stickHeld: { readonly pitch: number; readonly roll: number };
+  /** [−1, 1]; +1 nose right: where the feet are, moving toward the held pedals plus the axis. */
   readonly pedals: number;
+  /** Where the pedal keys left the pedals, [−1, 1]; they stay there until moved or centred. */
+  readonly pedalsHeld: number;
   /** Per engine, [0, 1]. */
   readonly throttle: readonly number[];
   /** Per engine, [0, 1]; 1 = highest rpm. Moves only on constant-speed propellers. */
@@ -35,6 +38,11 @@ const TRIM_RATE_PER_S = 0.25;
  */
 const PEDAL_RATE_PER_S = 1.5;
 /**
+ * The pedal keys move the held pedals at most this fast, per second: a 0.2 s press sets a fifth of
+ * the travel and a deflection can be held against a swing or a sideslip (assumed).
+ */
+const PEDAL_KEY_RATE_PER_S = 1;
+/**
  * The stick keys move the stick at most this fast, per second: a 0.4 s press gives a fifth of
  * the travel, so small deflections can be set and held from a keyboard (assumed).
  */
@@ -55,6 +63,7 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
     stick: { pitch: 0, roll: 0 },
     stickHeld: { pitch: 0, roll: 0 },
     pedals: 0,
+    pedalsHeld: 0,
     throttle: new Array<number>(n).fill(0),
     rpmLever: new Array<number>(n).fill(1),
     magnetos: new Array<boolean>(n).fill(air),
@@ -80,6 +89,10 @@ export function updateCockpit(
   const parkingBrake = c.parkingBrake && cmd.brakes === 0;
   const held = (now: number, rate: number) =>
     cmd.stickCenter ? 0 : clamp(now + rate * STICK_KEY_RATE_PER_S * dt, -1, 1);
+  const pedalsHeld = cmd.pedalsCenter
+    ? 0
+    : clamp(c.pedalsHeld + cmd.yawKeys * PEDAL_KEY_RATE_PER_S * dt, -1, 1);
+  const pedalsTarget = clamp(pedalsHeld + cmd.yaw, -1, 1);
   const stickHeld = {
     pitch: held(c.stickHeld.pitch, cmd.pitchKeys),
     roll: held(c.stickHeld.roll, cmd.rollKeys),
@@ -90,7 +103,9 @@ export function updateCockpit(
       roll: clamp(stickHeld.roll + cmd.roll, -1, 1),
     },
     stickHeld,
-    pedals: c.pedals + clamp(cmd.yaw - c.pedals, -PEDAL_RATE_PER_S * dt, PEDAL_RATE_PER_S * dt),
+    pedals:
+      c.pedals + clamp(pedalsTarget - c.pedals, -PEDAL_RATE_PER_S * dt, PEDAL_RATE_PER_S * dt),
+    pedalsHeld,
     throttle: c.throttle.map((t) =>
       clamp(cmd.throttleAbsolute ? cmd.throttle : t + cmd.throttle * throttleRate * dt, 0, 1),
     ),

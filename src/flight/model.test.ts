@@ -104,3 +104,81 @@ describe('biplane factor', () => {
     expect(d7.downwash).toBeDefined();
   });
 });
+
+describe('part loads (damage model spec §3)', () => {
+  it('splits the cruise loads among the D.VII parts; they sum to the total', () => {
+    const airframe = AIRFRAMES.fokker_d7;
+    const state = initialState(airframe, 'air');
+    const k = kinematics(SPEED.fokker_d7, 4 * DEG, 0);
+    const loads = computeLoads(airframe, k, state, air, ground, STEP);
+    const parts = loads.partLoads;
+    if (parts === undefined || airframe.parts === undefined) {
+      throw new Error('no part loads');
+    }
+    expect(parts).toHaveLength(airframe.parts.parts.length);
+    const sum = parts.reduce(
+      (a, p) => ({
+        f: { x: a.f.x + p.forceBodyN.x, y: a.f.y + p.forceBodyN.y, z: a.f.z + p.forceBodyN.z },
+        t: {
+          x: a.t.x + p.torqueBodyNm.x,
+          y: a.t.y + p.torqueBodyNm.y,
+          z: a.t.z + p.torqueBodyNm.z,
+        },
+      }),
+      { f: { x: 0, y: 0, z: 0 }, t: { x: 0, y: 0, z: 0 } },
+    );
+    const scale = Math.hypot(loads.forceWorld.x, loads.forceWorld.y, loads.forceWorld.z);
+    // identity attitude: body = world
+    expect(Math.abs(sum.f.x - loads.forceWorld.x)).toBeLessThan(1e-6 * scale);
+    expect(Math.abs(sum.f.y - loads.forceWorld.y)).toBeLessThan(1e-6 * scale);
+    expect(Math.abs(sum.f.z - loads.forceWorld.z)).toBeLessThan(1e-6 * scale);
+    expect(Math.abs(sum.t.x - loads.torqueWorld.x)).toBeLessThan(1e-6 * scale);
+    const wing = airframe.parts.parts.findIndex((p) => p.id === 'Wing_Upper_R');
+    expect(parts[wing]?.forceBodyN.y).toBeGreaterThan(0);
+  });
+
+  it('has no part loads without a part model', () => {
+    const { parts: _, ...airframe } = AIRFRAMES.fokker_d7;
+    const loads = computeLoads(
+      airframe,
+      kinematics(SPEED.fokker_d7, 4 * DEG, 0),
+      initialState(airframe, 'air'),
+      air,
+      ground,
+      STEP,
+    );
+    expect(loads.partLoads).toBeUndefined();
+  });
+});
+
+describe('broken engines and legs (damage model spec §4)', () => {
+  it('a broken engine gives no thrust, a broken leg no force', async () => {
+    const { damagedAirframe } = await import('./damage/damaged-airframe.js');
+    const base = AIRFRAMES.fokker_d7;
+    const d = damagedAirframe(base, new Set(['Prop_1'])).airframe;
+    const k = kinematics(SPEED.fokker_d7, 4 * DEG, 0);
+    const engine = (a: Airframe) =>
+      computeLoads(a, k, initialState(a, 'air'), air, ground, STEP).outputs.loads.find(
+        (l) => l.id === 'engine_1',
+      );
+    expect(Math.abs(engine(base)?.forceBodyN.z ?? 0)).toBeGreaterThan(100);
+    expect(Math.abs(engine(d)?.forceBodyN.z ?? 0)).toBe(0);
+
+    const legless = damagedAirframe(base, new Set(['Leg_0', 'Leg_1', 'Leg_2'])).airframe;
+    const onGround: Kinematics = {
+      position: { x: 0, y: 1.0, z: 0 },
+      rotation: QUAT_IDENTITY,
+      velocity: { x: 0, y: 0, z: 0 },
+      angularVelocity: { x: 0, y: 0, z: 0 },
+    };
+    const gear = computeLoads(
+      legless,
+      onGround,
+      initialState(legless, 'ground'),
+      air,
+      ground,
+      STEP,
+    ).contacts.filter((c) => c.kind === 'gear');
+    expect(gear).toEqual([]);
+  });
+});

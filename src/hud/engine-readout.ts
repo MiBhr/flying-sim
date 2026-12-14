@@ -2,13 +2,15 @@
 
 import type { Airframe } from '../flight/airframe.js';
 import type { CockpitControls } from '../flight/cockpit.js';
+import { damagedAirframe } from '../flight/damage/damaged-airframe.js';
 import type { AircraftStateData, FlightOutputs } from '../flight/state.js';
 import { GEAR_DOWN, type GearState } from '../flight/subsystems/gear.js';
 import type { PistonEngineState } from '../flight/subsystems/piston-engine.js';
 
 export interface EngineRow {
   readonly label: string;
-  readonly mode: 'OFF' | 'CRANKING' | 'RUNNING';
+  /** BROKEN: its propeller or its mount broke off (damage model). */
+  readonly mode: 'OFF' | 'CRANKING' | 'RUNNING' | 'BROKEN';
   readonly rpm: string;
   readonly throttle: string;
   readonly magnetos: 'ON' | 'OFF';
@@ -21,12 +23,18 @@ export interface EngineRow {
 const RAD_S_TO_RPM = 60 / (2 * Math.PI);
 
 export function engineReadout(airframe: Airframe, state: AircraftStateData): EngineRow[] {
+  const damaged = damagedAirframe(airframe, new Set(state.damage.broken)).airframe;
   return airframe.engines.map((e, i) => {
     const s = state.subsystems[`engine_${i + 1}`] as PistonEngineState | undefined;
     const constantSpeed = e.data.prop.pitch === 'constant_speed';
     return {
       label: `Engine ${i + 1}`,
-      mode: s === undefined ? 'OFF' : (s.mode.toUpperCase() as EngineRow['mode']),
+      mode:
+        damaged.engines[i]?.broken === true
+          ? 'BROKEN'
+          : s === undefined
+            ? 'OFF'
+            : (s.mode.toUpperCase() as EngineRow['mode']),
       rpm: Math.round((s?.shaftRadS ?? 0) * RAD_S_TO_RPM).toString(),
       throttle: `${Math.round((state.cockpit.throttle[i] ?? 0) * 100)} %`,
       magnetos: state.cockpit.magnetos[i] === true ? 'ON' : 'OFF',

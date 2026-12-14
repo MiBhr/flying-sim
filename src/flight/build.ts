@@ -12,6 +12,8 @@ import type {
   Strip,
   StripControl,
 } from './airframe.js';
+import { withDrawnPoints } from './damage/part-meshes.js';
+import { buildParts, cornerHull } from './damage/parts.js';
 import { landingLoadN } from './elements/gear-leg.js';
 import type { FsimGearLeg, FsimPhysics, FsimSurface } from './fsim.js';
 import { inertiaTensor } from './inertia.js';
@@ -462,7 +464,7 @@ export function buildAirframe(files: LoadedAircraftFiles, data: AircraftFlightDa
   const { fsim, nodes, hull, hullValid } = files;
   validateFlightData(data, fsim);
   const legs = buildLegs(fsim, data, nodes);
-  return {
+  const airframe: Airframe = {
     id: fsim.id,
     massKg: fsim.mass.referenceKg,
     inertiaBody: inertiaTensor(fsim.mass.inertia),
@@ -481,4 +483,18 @@ export function buildAirframe(files: LoadedAircraftFiles, data: AircraftFlightDa
     data,
     fsim,
   };
+  const built = buildParts(airframe, files.primitives, fsim.mass.budget);
+  if (built === undefined) {
+    return airframe;
+  }
+  const parts = withDrawnPoints(built, files.partMeshes);
+  if (!hullValid) {
+    // the exported hull is unusable: the part primitives' corners touch the ground instead
+    const corners = { ...airframe, hull: cornerHull(parts), hullValid: true };
+    const cornerParts = buildParts(corners, files.primitives, fsim.mass.budget);
+    return cornerParts === undefined
+      ? corners
+      : { ...corners, parts: withDrawnPoints(cornerParts, files.partMeshes) };
+  }
+  return { ...airframe, parts };
 }
