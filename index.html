@@ -83,10 +83,101 @@
         bottom: 72px;
         left: 8px;
         display: flex;
-        align-items: flex-end;
-        gap: 6px;
+        gap: 8px;
         pointer-events: none;
         font-variant-numeric: tabular-nums;
+      }
+      /* one size for every dial, like the instruments on a panel */
+      .gauge-tile {
+        box-sizing: border-box;
+        width: 136px;
+        height: 184px;
+        padding: 6px 8px 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 10px;
+        background: rgba(20, 21, 22, 0.72);
+      }
+      .gauge-title {
+        align-self: stretch;
+        margin-bottom: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #d9d4c3;
+      }
+      .gauge-readout {
+        margin-top: 4px;
+        font-size: 12px;
+        line-height: 1.3;
+        text-align: center;
+        color: #f1efe8;
+      }
+      .controls-panel svg {
+        display: block;
+        overflow: visible;
+      }
+      .gauge-bezel {
+        fill: #2a2b2c;
+        stroke: #8a8780;
+        stroke-width: 3;
+      }
+      .gauge-face {
+        fill: #121212;
+        stroke: rgba(255, 255, 255, 0.12);
+        stroke-width: 1;
+      }
+      .gauge-grid {
+        fill: none;
+        stroke: rgba(241, 239, 232, 0.3);
+        stroke-width: 1;
+      }
+      .gauge-tick {
+        stroke: #e8e2cf;
+        stroke-width: 1;
+      }
+      .gauge-tick-major {
+        stroke-width: 2;
+      }
+      .gauge-mark {
+        fill: #e8e2cf;
+        font-size: 10px;
+        text-anchor: middle;
+        dominant-baseline: central;
+      }
+      .gauge-needle {
+        stroke: #ffb347;
+        stroke-width: 3;
+        stroke-linecap: round;
+      }
+      .gauge-needle-tip {
+        fill: #ffb347;
+        font-size: 10px;
+        font-weight: 600;
+        text-anchor: middle;
+        dominant-baseline: central;
+      }
+      .gauge-hub {
+        fill: #e8e2cf;
+        stroke: #121212;
+        stroke-width: 1.5;
+      }
+      .gauge-ball {
+        fill: #ffb347;
+        stroke: #121212;
+        stroke-width: 1.5;
+      }
+      .gauge-held {
+        fill: none;
+        stroke: #ffb347;
+        stroke-width: 1.5;
+        stroke-dasharray: 3 2;
+      }
+      .gauge-trim {
+        fill: #8ab4f8;
       }
       .controls-card {
         padding: 4px 8px 6px;
@@ -101,39 +192,6 @@
         margin-top: 2px;
         font-size: 12px;
         opacity: 0.85;
-      }
-      .controls-panel svg {
-        display: block;
-        overflow: visible;
-      }
-      .controls-track {
-        fill: rgba(255, 255, 255, 0.08);
-        stroke: rgba(255, 255, 255, 0.35);
-        stroke-width: 1;
-      }
-      .controls-axis {
-        stroke: rgba(255, 255, 255, 0.25);
-        stroke-width: 1;
-      }
-      .controls-fill {
-        fill: #8ab4f8;
-      }
-      .controls-stick {
-        fill: #ffb347;
-        stroke: #1f2124;
-        stroke-width: 1.5;
-      }
-      .controls-held {
-        fill: none;
-        stroke: #ffb347;
-        stroke-width: 1.5;
-        stroke-dasharray: 3 2;
-      }
-      .controls-label {
-        fill: currentColor;
-        font-size: 10px;
-        text-anchor: middle;
-        opacity: 0.7;
       }
       .minimap-panel {
         position: absolute;
