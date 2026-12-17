@@ -1,5 +1,11 @@
+import { ShaderChunk } from 'three';
 import { describe, expect, it } from 'vitest';
-import { RUNWAY_LAYER_LIFT_M, rectsGeometry } from './runway-renderer.js';
+import {
+  pulledVertexShader,
+  RUNWAY_DEPTH_PULL,
+  RUNWAY_LAYER_LIFT_M,
+  rectsGeometry,
+} from './runway-renderer.js';
 
 describe('rectsGeometry', () => {
   it('two triangles per rectangle, wound to face +Y, covering the rectangle', () => {
@@ -27,5 +33,25 @@ describe('rectsGeometry', () => {
     }
     expect(RUNWAY_LAYER_LIFT_M).toBeGreaterThanOrEqual(0.03);
     expect(3 * RUNWAY_LAYER_LIFT_M).toBeLessThanOrEqual(0.2);
+  });
+
+  it('the strip is pulled towards the camera in depth only: the view position is scaled after projection', () => {
+    const src = `void main() {\n#include <project_vertex>\n#include <logdepthbuf_vertex>\n}`;
+    const out = pulledVertexShader(src);
+    const project = out.indexOf('#include <project_vertex>');
+    const pull = out.indexOf('mvPosition.xyz *= 1.0 - usfDepthPull;');
+    const reproject = out.indexOf('gl_Position = projectionMatrix * mvPosition;');
+    expect(project).toBeGreaterThanOrEqual(0);
+    expect(pull).toBeGreaterThan(project);
+    expect(reproject).toBeGreaterThan(pull);
+    // before the log depth reads gl_Position.w
+    expect(out.indexOf('#include <logdepthbuf_vertex>')).toBeGreaterThan(reproject);
+    expect(out).toContain('uniform float usfDepthPull;');
+    // three's chunk still names the view position mvPosition
+    expect(ShaderChunk.project_vertex).toContain('mvPosition = modelViewMatrix * mvPosition;');
+    expect(() => pulledVertexShader('void main() {}')).toThrow();
+    // covers the terrain's level-of-detail error (≈ 0.3 % of the distance), yet stays small
+    expect(RUNWAY_DEPTH_PULL).toBeGreaterThanOrEqual(0.005);
+    expect(RUNWAY_DEPTH_PULL).toBeLessThanOrEqual(0.02);
   });
 });

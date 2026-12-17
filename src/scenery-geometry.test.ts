@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AIRFIELDS, toLocal } from './airfields.js';
+import { AIRFIELDS, toLocal, toWorld } from './airfields.js';
 import { BUILDING_TYPES, buildingFootprint } from './buildings.js';
 import { buildingsGeometry, unitTreeGeometry } from './scenery-geometry.js';
 
@@ -58,10 +58,12 @@ describe('buildingsGeometry', () => {
     const p = g.getAttribute('position');
     const n = g.getAttribute('normal');
     const eaves = BUILDING_TYPES.barracks.eavesM;
+    // the building's centre in the world (the airfield's frame is turned to its heading)
+    const c = toWorld(a, b.centerX, b.centerZ);
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i);
       if (y > 0.01 && y < eaves - 0.01 && Math.abs(n.getY(i)) < 1e-6) {
-        const out = (p.getX(i) - b.centerX) * n.getX(i) + (p.getZ(i) - b.centerZ) * n.getZ(i);
+        const out = (p.getX(i) - c.x) * n.getX(i) + (p.getZ(i) - c.z) * n.getZ(i);
         expect(out).toBeGreaterThan(0);
       }
     }

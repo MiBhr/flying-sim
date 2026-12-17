@@ -30,11 +30,15 @@ function samples(r: GroundRect): { x: number; z: number }[] {
 }
 
 describe('airfields', () => {
-  it('home: the ground start field at the origin, take-off to the north', () => {
+  it('home: Jelenia Góra (EPJG) runway 29R – 850 m × 50 m grass, take-off to 289°, ground start at the origin', () => {
     expect(HOME_AIRFIELD.originX).toBe(0);
     expect(HOME_AIRFIELD.originZ).toBe(0);
-    expect(HOME_AIRFIELD.headingDeg).toBe(0);
-    expect(toWorld(HOME_AIRFIELD, 12, -34)).toEqual({ x: 12, z: -34 });
+    expect(HOME_AIRFIELD.headingDeg).toBe(289);
+    expect(HOME_AIRFIELD.runway.lengthM).toBe(850);
+    expect(HOME_AIRFIELD.runway.widthM).toBe(50);
+    // the start point lies on the strip, near its threshold
+    expect(HOME_AIRFIELD.runway.nearEndZ).toBeGreaterThan(0);
+    expect(HOME_AIRFIELD.runway.nearEndZ).toBeLessThan(100);
   });
 
   it('the farm strip is a short cross-country flight away: 8–15 km from home', () => {

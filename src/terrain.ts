@@ -21,16 +21,33 @@ import {
   parseOverlaySet,
   type Terrain,
 } from '@usf/terrain';
-import { AIRFIELDS, type Airfield, toWorld } from './airfields.js';
+import { AIRFIELDS, type Airfield, HOME_AIRFIELD, toWorld } from './airfields.js';
 import { buildingFootprint, type GroundRect } from './buildings.js';
 import type { GroundFn } from './flight/ground.js';
 
-/** The home field, Jelenia Góra (EPJG): the world's origin, 340 m above sea level. */
-export const FIELD_LOCATION: GeoLocation = {
-  latitudeDeg: 50.8989,
-  longitudeDeg: 15.7856,
-  altitudeM: 340,
-};
+/**
+ * Jelenia Góra (EPJG) aerodrome reference point, 341 m above sea level (OurAirports and
+ * airfield.directory, which differ by about 30 m); taken as the centre of the home strip.
+ */
+const EPJG_REFERENCE = { latitudeDeg: 50.89875, longitudeDeg: 15.7857, altitudeM: 341 };
+
+/**
+ * The world's origin: the home field's ground start, on its strip `-(nearEndZ − length/2)` m from
+ * the strip's centre against the take-off direction (metres to degrees on the local sphere).
+ */
+export const FIELD_LOCATION: GeoLocation = (() => {
+  const { runway, headingDeg } = HOME_AIRFIELD;
+  const back = runway.lengthM / 2 - runway.nearEndZ; // m from the centre to the origin
+  const h = (headingDeg * Math.PI) / 180;
+  const lat = EPJG_REFERENCE.latitudeDeg;
+  const metresPerDegLat = 111_230;
+  const metresPerDegLon = (Math.PI / 180) * 6_389_000 * Math.cos((lat * Math.PI) / 180);
+  return {
+    latitudeDeg: lat - (back * Math.cos(h)) / metresPerDegLat,
+    longitudeDeg: EPJG_REFERENCE.longitudeDeg - (back * Math.sin(h)) / metresPerDegLon,
+    altitudeM: EPJG_REFERENCE.altitudeM,
+  };
+})();
 
 /** World axes: +X east, +Y up, −Z north at the home field (USF local tangent plane). */
 export const WORLD_FRAME: WorldFrame = { kind: 'local-tangent-plane', origin: FIELD_LOCATION };
@@ -89,7 +106,7 @@ export function airfieldBounds(a: Airfield): GroundRect {
 }
 
 /**
- * Overlays: each airfield flattened (grass) onto the world plane y = 0. The plane through the
+ * Overlays: each airfield flattened onto the world plane y = 0, grass on its flat box. The plane through the
  * centre of the airfield's box slopes by the tangent plane's rise over the Earth (east and north metres
  * measured 100 m either side), so the strip lies in y = 0 to millimetres.
  */
@@ -116,18 +133,38 @@ export function airfieldOverlays(airfields: readonly Airfield[]): OverlaySet {
       const p = worldToLocation({ x: w.x, y: 0, z: w.z });
       return [p.longitudeDeg, p.latitudeDeg];
     });
-    return {
-      id: `airfield-${a.id}`,
-      footprint: { kind: 'polygon', rings: [ring] },
-      blendM: BLEND_M,
-      operations: [
-        { op: 'height.plane', origin: o, slopeEast, slopeNorth },
-        { op: 'landcover.class', landCoverClass: LAND_COVER.grassland },
-      ],
-    };
+    const box = [
+      [b.minX, b.minZ],
+      [b.maxX, b.minZ],
+      [b.maxX, b.maxZ],
+      [b.minX, b.maxZ],
+    ].map(([lx, lz]) => {
+      const w = toWorld(a, lx ?? 0, lz ?? 0);
+      const p = worldToLocation({ x: w.x, y: 0, z: w.z });
+      return [p.longitudeDeg, p.latitudeDeg];
+    });
+    return [
+      {
+        id: `airfield-${a.id}-level`,
+        footprint: { kind: 'polygon', rings: [ring] },
+        blendM: BLEND_M,
+        operations: [{ op: 'height.plane', origin: o, slopeEast, slopeNorth }],
+      },
+      // grass only on the flat box: round it the relief keeps its fields and woods
+      {
+        id: `airfield-${a.id}-grass`,
+        footprint: { kind: 'polygon', rings: [box] },
+        operations: [{ op: 'landcover.class', landCoverClass: LAND_COVER.grassland }],
+      },
+    ];
   });
   return parseOverlaySet(
-    { format: 'usf-terrain-overlays', version: 1, id: 'flying-sim-airfields', overlays },
+    {
+      format: 'usf-terrain-overlays',
+      version: 1,
+      id: 'flying-sim-airfields',
+      overlays: overlays.flat(),
+    },
     'memory:/flying-sim-airfields/',
   );
 }

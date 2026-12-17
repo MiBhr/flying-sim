@@ -1,4 +1,4 @@
-import type { Terrain } from '@usf/terrain';
+import { LAND_COVER, type Terrain } from '@usf/terrain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AIRFIELDS, FARM_AIRFIELD, HOME_AIRFIELD, toWorld } from './airfields.js';
 import {
@@ -23,13 +23,23 @@ beforeAll(async () => {
 afterAll(() => terrain.dispose());
 
 describe('world terrain round Jelenia Góra', () => {
-  it('the world origin is the home field, 340 m above sea level', () => {
+  it('the world origin is the home field’s start point, 341 m above sea level', () => {
     const at = worldToLocation({ x: 0, y: 0, z: 0 });
     expect(at.latitudeDeg).toBeCloseTo(FIELD_LOCATION.latitudeDeg, 9);
     expect(at.longitudeDeg).toBeCloseTo(FIELD_LOCATION.longitudeDeg, 9);
-    expect(at.altitudeM).toBeCloseTo(340, 6);
+    expect(at.altitudeM).toBeCloseTo(341, 6);
     // world −Z is north
     expect(worldToLocation({ x: 0, y: 0, z: -1000 }).latitudeDeg).toBeGreaterThan(at.latitudeDeg);
+  });
+
+  it('the home strip’s centre is the EPJG reference point (50.8988° N, 15.7857° E), 341 m', () => {
+    const r = HOME_AIRFIELD.runway;
+    const c = toWorld(HOME_AIRFIELD, 0, r.nearEndZ - r.lengthM / 2);
+    const at = worldToLocation({ x: c.x, y: 0, z: c.z });
+    const northM = (at.latitudeDeg - 50.89875) * 111_200;
+    const eastM = (at.longitudeDeg - 15.7857) * 70_180;
+    expect(Math.hypot(northM, eastM)).toBeLessThan(40);
+    expect(FIELD_LOCATION.altitudeM).toBe(341);
   });
 
   it('every airfield lies in the world plane y = 0 (GROUND_LEVEL) to within 5 cm', () => {
@@ -47,6 +57,21 @@ describe('world terrain round Jelenia Góra', () => {
         expect(Math.abs(ground(w.x, w.z).heightM), `${a.id} (${lx}, ${lz})`).toBeLessThan(0.05);
       }
     }
+  });
+
+  it('only the flat box is grass; round it the land cover of the relief stays', () => {
+    const b = airfieldBounds(HOME_AIRFIELD);
+    const at = (lx: number, lz: number) => {
+      const w = toWorld(HOME_AIRFIELD, lx, lz);
+      return terrain.peekAt({ x: w.x, y: 0, z: w.z })?.landCoverClass;
+    };
+    expect(at((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2)).toBe(LAND_COVER.grassland);
+    const ring: (number | undefined)[] = [];
+    for (let k = 0; k < 24; k++) {
+      ring.push(at(b.maxX + 250, b.minZ + (k / 23) * (b.maxZ - b.minZ)));
+      ring.push(at(b.minX - 250, b.minZ + (k / 23) * (b.maxZ - b.minZ)));
+    }
+    expect(ring.some((c) => c !== LAND_COVER.grassland)).toBe(true);
   });
 
   it('the field is level: the normal is world up', () => {

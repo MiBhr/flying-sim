@@ -1,16 +1,19 @@
-// The airfields of the test map, all on the flat ground at GROUND_LEVEL, so an aircraft can land
-// on any of them. Each has its own frame: the strip (src/runway.ts) runs along local −Z from
+// The airfields of the map, each flattened into GROUND_LEVEL by the terrain (src/terrain.ts), so an
+// aircraft can land on any of them. Each has its own frame: the strip (src/runway.ts) runs along local −Z from
 // `runway.nearEndZ`, local +X is to the right of the take-off direction; the frame stands at
 // `origin` turned to `headingDeg`. Its buildings, aprons and obstacle surfaces are given in that
 // frame.
 //
-// - Home: the military field of the ground start, at the world origin, take-off to the north.
+// - Home: Jelenia Góra (EPJG), its main grass runway 11L/29R (850 m × 50 m), take-off on 29R to
+//   289°; the ground start at the world origin, 60 m past the threshold. Its buildings are not
+//   surveyed: they stand where the old test field had them, now south of the strip. The parallel
+//   620 m runway 11R/29L is not drawn yet.
 // - Farm strip: a farmer's field about 10 km to the south-east, a shorter and narrower strip
 //   mown in cross bands, take-off to 070°, with a barn, a shed and a windsock instead of hangars.
 
 import { type Building, buildingAt, type GroundRect } from './buildings.js';
 import { OBSTACLE_SURFACES, type ObstacleSurfaces, obstacleLimitM } from './obstacle-limits.js';
-import { HOME_LOOK, RUNWAY, type RunwayLook, type RunwaySpec } from './runway.js';
+import { HOME_LOOK, type RunwayLook, type RunwaySpec } from './runway.js';
 
 export interface Airfield {
   readonly id: string;
@@ -37,8 +40,8 @@ export const HOME_AIRFIELD: Airfield = {
   id: 'home',
   originX: 0,
   originZ: 0,
-  headingDeg: 0,
-  runway: RUNWAY,
+  headingDeg: 289,
+  runway: { lengthM: 850, widthM: 50, nearEndZ: 60 },
   look: HOME_LOOK,
   surfaces: OBSTACLE_SURFACES,
   buildings: [

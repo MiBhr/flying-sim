@@ -2,13 +2,14 @@
 // mown grass, its darker mowing bands and the white markers. All receive the Sun's shadow.
 //
 // The strip lies on the terrain, which src/terrain.ts flattens into y = 0 at every airfield (to
-// within 2 cm). The layers are lifted a few centimetres each and depth-tested as usual – with the
-// view's logarithmic depth buffer (src/main.tsx) a few centimetres are resolved kilometres away, and
-// hills in front of a field hide its strip.
+// within 2 cm), with each layer a few centimetres above the one below. From afar the terrain is
+// drawn coarser, and its triangles can rise above the strip by far more; so the strip is a decal:
+// its depth is pulled towards the camera by RUNWAY_DEPTH_PULL of the distance (the picture is the
+// same, only the depth test changes). Hills in front of a field still hide its strip.
 
 import type { RendererComponent, RendererProps } from '@usf/render';
-import { type ReactNode, useEffect, useMemo } from 'react';
-import { BufferAttribute, BufferGeometry } from 'three';
+import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { BufferAttribute, BufferGeometry, type MeshStandardMaterial } from 'three';
 import type { Airfield } from './airfields.js';
 import { type RunwayRect, runwayLayout } from './runway.js';
 
@@ -17,6 +18,37 @@ export const GROUND_RENDER_ORDER = -4;
 
 /** Height of each strip layer above the one below it (the terrain first), m. */
 export const RUNWAY_LAYER_LIFT_M = 0.04;
+
+/**
+ * Share of the distance the strip's depth is pulled towards the camera. The terrain's level of
+ * detail keeps its error within about 0.3 % of the distance (2 px at 55°), more at a low angle.
+ */
+export const RUNWAY_DEPTH_PULL = 0.01;
+
+const PROJECT = '#include <project_vertex>';
+
+/**
+ * `vertexShader` (a three built-in) with the view position scaled towards the camera by
+ * `usfDepthPull` after projection, and projected again: same screen position, nearer depth (also
+ * for the logarithmic depth, which reads gl_Position.w after it).
+ */
+export function pulledVertexShader(vertexShader: string): string {
+  if (!vertexShader.includes(PROJECT)) {
+    throw new Error('flying-sim: the runway shader has no project_vertex chunk');
+  }
+  return `uniform float usfDepthPull;\n${vertexShader.replace(
+    PROJECT,
+    `${PROJECT}\nmvPosition.xyz *= 1.0 - usfDepthPull;\ngl_Position = projectionMatrix * mvPosition;`,
+  )}`;
+}
+
+function pullTowardsCamera(material: MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.usfDepthPull = { value: RUNWAY_DEPTH_PULL };
+    shader.vertexShader = pulledVertexShader(shader.vertexShader);
+  };
+  material.customProgramCacheKey = () => 'flying-sim-runway-pull';
+}
 
 /** Whitewashed boards and canvas. */
 const MARKER_COLOUR = '#e9e7dc';
@@ -49,9 +81,14 @@ function Layer(props: {
   /** 1, 2, 3: drawn in this order over the ground, each over the one before. */
   readonly layer: 1 | 2 | 3;
 }): ReactNode {
+  const pullRef = useCallback((m: MeshStandardMaterial | null) => {
+    if (m !== null) {
+      pullTowardsCamera(m);
+    }
+  }, []);
   return (
     <mesh geometry={props.geometry} receiveShadow renderOrder={GROUND_RENDER_ORDER + props.layer}>
-      <meshStandardMaterial color={props.colour} roughness={1} />
+      <meshStandardMaterial ref={pullRef} color={props.colour} roughness={1} />
     </mesh>
   );
 }

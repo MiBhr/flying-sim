@@ -5,7 +5,7 @@ import { flatGround } from './ground.js';
 import { createHeadlessFlight } from './harness.test-helpers.js';
 import { GEAR_DOWN } from './subsystems/gear.js';
 import type { PistonEngineState } from './subsystems/piston-engine.js';
-import { airStart, type StartSpec } from './system.js';
+import { airStart, type StartSpec, turnedStart } from './system.js';
 
 function bankRad(rotation: Parameters<typeof quatRotateVec3>[0]): number {
   const right = quatRotateVec3(rotation, { x: 1, y: 0, z: 0 });
@@ -97,6 +97,23 @@ describe('ground start', () => {
     expect(speed(k0.velocity)).toBeGreaterThan(speed(low.kinematics().velocity) * 1.1);
     high.step(3);
     expect(Math.abs(high.kinematics().position.y - k0.position.y)).toBeLessThan(5);
+  });
+
+  it('a start turned to a heading: the nose and the motion point that way, nothing else changes', async () => {
+    const f = await createHeadlessFlight('fokker_d7', 'air');
+    const s = airStart(f.airframe, flatGround(0));
+    const heading = (289 * Math.PI) / 180;
+    const t = turnedStart(s, -heading);
+    const nose = quatRotateVec3(t.kinematics.rotation, { x: 0, y: 0, z: -1 });
+    // clockwise from north (world −Z): east is +X
+    expect(Math.atan2(nose.x, -nose.z)).toBeCloseTo(heading - 2 * Math.PI, 2);
+    const v = t.kinematics.velocity;
+    const v0 = s.kinematics.velocity;
+    expect(Math.hypot(v.x, v.y, v.z)).toBeCloseTo(Math.hypot(v0.x, v0.y, v0.z), 9);
+    expect(v.y).toBeCloseTo(v0.y, 9);
+    expect(Math.atan2(v.x, -v.z)).toBeCloseTo(heading - 2 * Math.PI, 1);
+    expect(t.kinematics.position).toEqual(s.kinematics.position);
+    expect(t.state).toBe(s.state);
   });
 
   it('reset puts the aircraft back at its start', async () => {

@@ -2,7 +2,15 @@
 // aircraft's state into the `Forces` the USF physics integrates; the status system, after the
 // physics, derives flying / on_ground / crashed from the contacts of the step.
 
-import { type Quat, quatFromAxisAngle, VEC3_ZERO, type Vec3, vec3Add } from '@usf/core';
+import {
+  type Quat,
+  quatFromAxisAngle,
+  quatMultiply,
+  quatRotateVec3,
+  VEC3_ZERO,
+  type Vec3,
+  vec3Add,
+} from '@usf/core';
 import { Forces, RigidBody } from '@usf/physics';
 import type { System } from '@usf/runtime';
 import { type Entity, LocalTransform, type World } from '@usf/world';
@@ -80,6 +88,24 @@ export function groundStart(airframe: Airframe, ground: GroundFn): StartSpec {
     angularVelocity: VEC3_ZERO,
   };
   return { kind: 'ground', kinematics, state: initialState(airframe, 'ground') };
+}
+
+/**
+ * `start` turned about the world's vertical by `yawRad` (e.g. to a runway's heading): attitude,
+ * velocity and rotation rate turned with it, position and state kept.
+ */
+export function turnedStart(start: StartSpec, yawRad: number): StartSpec {
+  const yaw = quatFromAxisAngle({ x: 0, y: 1, z: 0 }, yawRad);
+  const k = start.kinematics;
+  return {
+    ...start,
+    kinematics: {
+      ...k,
+      rotation: quatMultiply(yaw, k.rotation),
+      velocity: quatRotateVec3(yaw, k.velocity),
+      angularVelocity: quatRotateVec3(yaw, k.angularVelocity),
+    },
+  };
 }
 
 /** A part that broke off in the last step (damage model spec §6): where the debris starts. */

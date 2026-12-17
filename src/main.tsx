@@ -32,7 +32,7 @@ import {
   searchWithAircraft,
   startFromSearch,
 } from './aircraft-select.js';
-import { AIRFIELDS } from './airfields.js';
+import { AIRFIELDS, airfieldYawRad, HOME_AIRFIELD } from './airfields.js';
 import { cameraFloor, keepAboveGround } from './camera-floor.js';
 import { CAMERA_FAR, CAMERA_FOV, CameraLens } from './camera-lens.js';
 import { type CockpitCamera, createCockpitCamera } from './cockpit-camera.js';
@@ -42,7 +42,13 @@ import { fetchAircraftFiles } from './flight/load.js';
 import { obstacleField } from './flight/obstacles/field.js';
 import { obstaclesFromScenery } from './flight/obstacles/from-scenery.js';
 import { AircraftState, type AircraftStateData, type FlightStatus } from './flight/state.js';
-import { airStart, createFlightSystem, createStatusSystem, groundStart } from './flight/system.js';
+import {
+  airStart,
+  createFlightSystem,
+  createStatusSystem,
+  groundStart,
+  turnedStart,
+} from './flight/system.js';
 import { ControlsPanel } from './hud/controls-panel.js';
 import { damageView } from './hud/damage-view.js';
 import { EnginePanel } from './hud/engine-panel.js';
@@ -89,8 +95,8 @@ const ground = terrainGround(terrain, GROUND_LEVEL);
 const groundHeight = (x: number, z: number): number => ground(x, z).heightM;
 setMapGround(groundHeight);
 
-// The flight model: aircraft with flight data fly (on the wheels at the home field, or ?start=air
-// airborne); the others are shown at the start point so their model can still be viewed.
+// The flight model: aircraft with flight data fly (on the wheels at the threshold of Jelenia Góra's
+// runway 29R, lined up for take-off, or ?start=air airborne above it on the same heading); the others are shown at the start point so their model can still be viewed.
 // buildings and trees the aircraft and its debris can hit (damage model §9)
 const obstacles = obstacleField(obstaclesFromScenery(AIRFIELDS, mapTrees(), GROUND_LEVEL));
 const flightData = FLIGHT_DATA[aircraft];
@@ -103,8 +109,8 @@ const start =
   airframe === undefined
     ? undefined
     : startKind === 'ground'
-      ? groundStart(airframe, ground)
-      : airStart(airframe, ground, DATUM_ALTITUDE_M);
+      ? turnedStart(groundStart(airframe, ground), airfieldYawRad(HOME_AIRFIELD))
+      : turnedStart(airStart(airframe, ground, DATUM_ALTITUDE_M), airfieldYawRad(HOME_AIRFIELD));
 
 const world = createWorld();
 const scene = createScene(
