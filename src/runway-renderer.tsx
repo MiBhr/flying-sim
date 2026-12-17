@@ -1,27 +1,28 @@
 // Draws an airfield's grass strip (src/runway.ts) as three flat meshes on the entity's ground plane: the
 // mown grass, its darker mowing bands and the white markers. All receive the Sun's shadow.
 //
-// The strip is coplanar with the ground, and the ground's top face is one 100 km triangle pair:
-// with a 0.1 m near plane and a 60 km far plane the depth buffer cannot separate them reliably
-// (looking down from 100–300 m the ground showed through most of the strip; polygon offset was
-// not enough). So the strip is drawn as a decal: the ground first, then each strip layer over it
-// without a depth test (it still writes depth), then everything else (render order 0, e.g. the
-// aircraft) tested against it. Safe because the world is flat and the camera stays above it.
+// The strip lies on the terrain, which src/terrain.ts flattens into y = 0 at every airfield (to
+// within 2 cm). The layers are lifted a few centimetres each and depth-tested as usual – with the
+// view's logarithmic depth buffer (src/main.tsx) a few centimetres are resolved kilometres away, and
+// hills in front of a field hide its strip.
 
 import type { RendererComponent, RendererProps } from '@usf/render';
 import { type ReactNode, useEffect, useMemo } from 'react';
-import { AlwaysDepth, BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry } from 'three';
 import type { Airfield } from './airfields.js';
 import { type RunwayRect, runwayLayout } from './runway.js';
 
 /** Render order of the ground: before the strip layers (−3 … −1) and every object (0). */
 export const GROUND_RENDER_ORDER = -4;
 
+/** Height of each strip layer above the one below it (the terrain first), m. */
+export const RUNWAY_LAYER_LIFT_M = 0.04;
+
 /** Whitewashed boards and canvas. */
 const MARKER_COLOUR = '#e9e7dc';
 
-/** Two upward-facing triangles per rectangle in the y = 0 plane. */
-export function rectsGeometry(rects: readonly RunwayRect[]): BufferGeometry {
+/** Two upward-facing triangles per rectangle in the plane y = `liftM`. */
+export function rectsGeometry(rects: readonly RunwayRect[], liftM = 0): BufferGeometry {
   const positions = new Float32Array(rects.length * 18);
   rects.forEach((r, i) => {
     const x0 = r.centerX - r.widthM / 2;
@@ -29,7 +30,8 @@ export function rectsGeometry(rects: readonly RunwayRect[]): BufferGeometry {
     const z0 = r.centerZ - r.lengthM / 2;
     const z1 = r.centerZ + r.lengthM / 2;
     // counter-clockwise seen from +Y
-    positions.set([x0, 0, z0, x0, 0, z1, x1, 0, z0, x1, 0, z0, x0, 0, z1, x1, 0, z1], i * 18);
+    const y = liftM;
+    positions.set([x0, y, z0, x0, y, z1, x1, y, z0, x1, y, z0, x0, y, z1, x1, y, z1], i * 18);
   });
   const normals = new Float32Array(positions.length);
   for (let i = 1; i < normals.length; i += 3) {
@@ -49,15 +51,14 @@ function Layer(props: {
 }): ReactNode {
   return (
     <mesh geometry={props.geometry} receiveShadow renderOrder={GROUND_RENDER_ORDER + props.layer}>
-      <meshStandardMaterial color={props.colour} roughness={1} depthFunc={AlwaysDepth} />
+      <meshStandardMaterial color={props.colour} roughness={1} />
     </mesh>
   );
 }
 
 /**
  * The strip of `airfield` in its own frame; the entity's transform places it (the airfield's
- * origin and heading, src/scene.ts). Mown grass lighter than the meadow (`ground` in
- * src/renderers.tsx).
+ * origin and heading, src/scene.ts). Mown grass lighter than the meadow round it.
  */
 export function createRunwayRenderer(airfield: Airfield): RendererComponent {
   // biome-ignore lint/correctness/noComponentHookFactories: called once at startup to build the renderer registry, never during render, so the component identity is stable.
@@ -70,9 +71,9 @@ function Strip({ airfield }: { readonly airfield: Airfield }): ReactNode {
   const geometries = useMemo(() => {
     const layout = runwayLayout(airfield.runway, airfield.look);
     return {
-      surface: rectsGeometry([layout.surface]),
-      bands: rectsGeometry(layout.bands),
-      markers: rectsGeometry(layout.markers),
+      surface: rectsGeometry([layout.surface], RUNWAY_LAYER_LIFT_M),
+      bands: rectsGeometry(layout.bands, 2 * RUNWAY_LAYER_LIFT_M),
+      markers: rectsGeometry(layout.markers, 3 * RUNWAY_LAYER_LIFT_M),
     };
   }, [airfield]);
   useEffect(

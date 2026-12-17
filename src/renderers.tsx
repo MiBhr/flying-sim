@@ -1,13 +1,10 @@
 import type { Vec3 } from '@usf/core';
-import { Collider } from '@usf/physics';
-import {
-  type AssetManifest,
-  Renderable,
-  type RendererComponent,
-  type RendererProps,
-  type RendererRegistry,
+import type {
+  AssetManifest,
+  RendererComponent,
+  RendererProps,
+  RendererRegistry,
 } from '@usf/render';
-import { useWorld } from '@usf/ui';
 import type { ReactNode } from 'react';
 import * as albatros from './aircraft/albatros_b2/renderer.js';
 import * as bristol from './aircraft/bristol_f2b/renderer.js';
@@ -20,29 +17,9 @@ import { AIRFIELDS } from './airfields.js';
 import type { CockpitPoints } from './cockpit-camera.js';
 import { DEBRIS_KIND } from './flight/damage/debris.js';
 import type { Part } from './flight/damage/parts.js';
-import { createRunwayRenderer, GROUND_RENDER_ORDER } from './runway-renderer.js';
+import { createRunwayRenderer } from './runway-renderer.js';
 import { runwayKind } from './scene.js';
 import { SceneryRenderer } from './scenery-renderer.js';
-
-const COLORS: Readonly<Record<string, string>> = {
-  ground: '#5f7a4f',
-};
-
-/**
- * A box mesh sized from the entity's `Collider` and coloured by its `Renderable.kind`; it receives
- * the Sun's shadow (USF ADR 0017). Drawn before the grass strip, which is a decal on it.
- */
-function BoxRenderer({ entity }: RendererProps): ReactNode {
-  const world = useWorld();
-  const size = world.get(entity, Collider)?.size ?? { x: 1, y: 1, z: 1 };
-  const kind = world.get(entity, Renderable)?.kind ?? '';
-  return (
-    <mesh receiveShadow renderOrder={GROUND_RENDER_ORDER}>
-      <boxGeometry args={[size.x, size.y, size.z]} />
-      <meshStandardMaterial color={COLORS[kind] ?? '#9aa0a6'} />
-    </mesh>
-  );
-}
 
 export interface RendererHooks {
   /** The craft model's follow camera point (m, model frame), once the model is loaded. */
@@ -116,7 +93,6 @@ export function createRenderers(
     ...(hooks.parts === undefined
       ? {}
       : { [DEBRIS_KIND]: createDebrisRenderer(module.assetId, hooks.parts) }),
-    ground: BoxRenderer,
     ...Object.fromEntries(AIRFIELDS.map((a) => [runwayKind(a.id), createRunwayRenderer(a)])),
     scenery: SceneryRenderer,
     craft: craftOverlay === undefined ? model : withOverlay(model, craftOverlay),

@@ -28,4 +28,15 @@ describe('keepAboveGround', () => {
     expect(keepAboveGround(fixed(above), 0).update(ctx)).toBe(above);
     expect(keepAboveGround(fixed(undefined), 0).update(ctx)).toBeUndefined();
   });
+
+  it('with a ground function, keeps the clearance above the ground under the camera', () => {
+    const ground = (x: number, z: number) => 100 + x + 10 * z;
+    const pose = keepAboveGround(
+      fixed({ position: { x: 3, y: 50, z: 2 }, rotation: ROTATION }),
+      ground,
+    ).update(ctx);
+    expect(pose?.position).toEqual({ x: 3, y: 123 + CAMERA_CLEARANCE, z: 2 });
+    const above = { position: { x: 3, y: 200, z: 2 }, rotation: ROTATION };
+    expect(keepAboveGround(fixed(above), ground).update(ctx)).toBe(above);
+  });
 });

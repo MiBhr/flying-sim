@@ -4,8 +4,8 @@
 // deterministic: the same seed always gives the same trees.
 //
 // No tree stands in a clear zone or reaches an approach or take-off surface
-// (src/obstacle-limits.ts), on an apron or by a building. Visual only: the physics and the flight
-// model keep the flat ground, so an aircraft passes through the scenery.
+// (src/obstacle-limits.ts), on an apron or by a building. Each tree stands on the ground under it
+// (src/terrain.ts for the map); the flight model meets it as an obstacle (src/flight/obstacles).
 
 import { createRandom, type Random } from '@usf/core';
 import { AIRFIELDS, type Airfield, obstacleLimitAt, toLocal, toWorld } from './airfields.js';
@@ -17,6 +17,8 @@ export type TreeKind = 'broadleaf' | 'conifer';
 export interface Tree {
   readonly kind: TreeKind;
   readonly x: number;
+  /** World height of the tree's base (the ground under it), m. */
+  readonly y: number;
   readonly z: number;
   readonly heightM: number;
   /** Crown diameter, m. */
@@ -47,7 +49,16 @@ function makeTree(rng: Random, x: number, z: number, conifer: boolean, sizes: Si
   const heightM = range(rng, sizes.minM, sizes.maxM);
   const kind: TreeKind = conifer ? 'conifer' : 'broadleaf';
   const crownM = heightM * (conifer ? range(rng, 0.32, 0.42) : range(rng, 0.55, 0.8));
-  return { kind, x, z, heightM, crownM, yawRad: range(rng, 0, 2 * Math.PI), shade: rng.next() };
+  return {
+    kind,
+    x,
+    y: 0,
+    z,
+    heightM,
+    crownM,
+    yawRad: range(rng, 0, 2 * Math.PI),
+    shade: rng.next(),
+  };
 }
 
 interface SizeRange {
@@ -123,7 +134,11 @@ function inRect(r: GroundRect, x: number, z: number, marginM: number): boolean {
  * each airfield, copses and single trees, near the airfields more densely. A tree is kept only
  * where it clears every airfield's obstacle surfaces, aprons and buildings.
  */
-export function placeTrees(spec: TreeSpec, airfields: readonly Airfield[]): Tree[] {
+export function placeTrees(
+  spec: TreeSpec,
+  airfields: readonly Airfield[],
+  ground: (x: number, z: number) => number = () => 0,
+): Tree[] {
   const rng = createRandom(spec.seed);
   const e = spec.extentM;
   const candidates: Tree[] = [];
@@ -201,12 +216,13 @@ export function placeTrees(spec: TreeSpec, airfields: readonly Airfield[]): Tree
     aprons: a.aprons,
     footprints: a.buildings.map(buildingFootprint),
   }));
-  return candidates.filter((t) => {
+  const kept = candidates.filter((t) => {
     const radius = t.crownM / 2;
     if (Math.abs(t.x) > e || Math.abs(t.z) > e) {
       return false;
     }
-    if (!clearsSurfaces(limitAt, t.x, t.z, radius, t.heightM)) {
+    // the surfaces are heights above GROUND_LEVEL (0): the tree's top is its base plus its height
+    if (!clearsSurfaces(limitAt, t.x, t.z, radius, ground(t.x, t.z) + t.heightM)) {
       return false;
     }
     return keepOuts.every(({ a, aprons, footprints }) => {
@@ -217,13 +233,26 @@ export function placeTrees(spec: TreeSpec, airfields: readonly Airfield[]): Tree
       );
     });
   });
+  return kept.map((t) => ({ ...t, y: ground(t.x, t.z) }));
 }
 
 let mapTreesCache: readonly Tree[] | undefined;
+let mapGround: (x: number, z: number) => number = () => 0;
+
+/**
+ * The ground the map's trees stand on (world height under (x, z), m); flat at 0 until set. Set it
+ * once the terrain round the trees is resident, before the first `mapTrees()`.
+ */
+export function setMapGround(ground: (x: number, z: number) => number): void {
+  if (mapTreesCache !== undefined) {
+    throw new Error('flying-sim: setMapGround after the map trees were placed');
+  }
+  mapGround = ground;
+}
 
 /** The trees of the map (TREES round AIRFIELDS), placed once and shared by the view and the HUD map. */
 export function mapTrees(): readonly Tree[] {
-  mapTreesCache ??= placeTrees(TREES, AIRFIELDS);
+  mapTreesCache ??= placeTrees(TREES, AIRFIELDS, mapGround);
   return mapTreesCache;
 }
 

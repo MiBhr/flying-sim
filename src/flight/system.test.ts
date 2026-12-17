@@ -86,6 +86,19 @@ describe('ground start', () => {
     }
   });
 
+  it('above a raised datum: trimmed in the thinner air, faster, and it stays level', async () => {
+    const low = await createHeadlessFlight('fokker_d7', 'air');
+    const high = await createHeadlessFlight('fokker_d7', 'air', undefined, undefined, {
+      datumAltitudeM: 3000,
+    });
+    const speed = (v: { x: number; y: number; z: number }) => Math.hypot(v.x, v.y, v.z);
+    const k0 = high.kinematics();
+    expect(k0.position.y).toBeCloseTo(low.kinematics().position.y, 6);
+    expect(speed(k0.velocity)).toBeGreaterThan(speed(low.kinematics().velocity) * 1.1);
+    high.step(3);
+    expect(Math.abs(high.kinematics().position.y - k0.position.y)).toBeLessThan(5);
+  });
+
   it('reset puts the aircraft back at its start', async () => {
     const f = await createHeadlessFlight('fokker_d7', 'air', (t) => ({
       axes: { pitch: t < 2 ? -1 : 0 },

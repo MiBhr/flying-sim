@@ -38,12 +38,15 @@ export interface StartSpec {
 /** Height of the airborne start above the ground (spec §7.7). */
 export const AIR_START_HEIGHT_M = 1000;
 
-/** Level flight 1000 m above the ground, trimmed with the stick centred, engines running. */
-export function airStart(airframe: Airframe, ground: GroundFn): StartSpec {
+/**
+ * Level flight 1000 m above the ground, trimmed with the stick centred, engines running; trimmed in
+ * the air of its height above sea level (world y + `datumAltitudeM`, the sea-level height of y = 0).
+ */
+export function airStart(airframe: Airframe, ground: GroundFn, datumAltitudeM = 0): StartSpec {
   const altitudeM = ground(0, 0).heightM + AIR_START_HEIGHT_M;
   const gearDown = !airframe.fsim.gear.retractable;
   const trim = solveLevelFlight(airframe, {
-    altitudeM,
+    altitudeM: altitudeM + datumAltitudeM,
     massKg: airframe.massKg,
     config: { flapsRad: 0, gearDown },
   });
@@ -145,6 +148,8 @@ export function createFlightSystem(o: {
   /** Buildings and trees (damage model spec §9); none when left out. */
   readonly obstacles?: ObstacleField;
   readonly filters?: readonly CommandFilter[];
+  /** Height above sea level of the world plane y = 0, m (the air's density); 0 when left out. */
+  readonly datumAltitudeM?: number;
 }): FlightSystem {
   const { entity, ground } = o;
   const base = o.airframe;
@@ -199,7 +204,7 @@ export function createFlightSystem(o: {
         velocity: body.linearVelocity,
         angularVelocity: body.angularVelocity,
       };
-      const air = isa(t.position.y);
+      const air = isa(t.position.y + (o.datumAltitudeM ?? 0));
       const step = { dtS: dt, gravity: o.gravity };
       const before =
         lastLoads?.airframe === airframe

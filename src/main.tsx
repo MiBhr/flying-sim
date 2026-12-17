@@ -16,10 +16,12 @@ import {
 // Experimental in USF 0.6.0: outside the render contracts, may change in any release.
 import { VolumetricCloudsProto } from '@usf/render/experimental';
 import { Fog, Moon, SkyDome, StarField, SunLight } from '@usf/render/sky';
+import { TerrainLayer } from '@usf/render/terrain';
 import type { System } from '@usf/runtime';
 import { createAnimationFrameDriver, createSimulationLoop } from '@usf/runtime';
+import { createTerrainStepGate, type TerrainAnchor } from '@usf/terrain';
 import { UsfProvider, useFrameCallback, useWorld } from '@usf/ui';
-import { createWorld, type Entity } from '@usf/world';
+import { createWorld, type Entity, LocalTransform } from '@usf/world';
 import { type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FLIGHT_DATA } from './aircraft/flight-data.js';
@@ -28,6 +30,7 @@ import {
   type AircraftId,
   aircraftFromSearch,
   searchWithAircraft,
+  startFromSearch,
 } from './aircraft-select.js';
 import { AIRFIELDS } from './airfields.js';
 import { cameraFloor, keepAboveGround } from './camera-floor.js';
@@ -35,7 +38,6 @@ import { CAMERA_FAR, CAMERA_FOV, CameraLens } from './camera-lens.js';
 import { type CockpitCamera, createCockpitCamera } from './cockpit-camera.js';
 import { buildAirframe } from './flight/build.js';
 import { createDebrisSystem } from './flight/damage/debris.js';
-import { flatGround } from './flight/ground.js';
 import { fetchAircraftFiles } from './flight/load.js';
 import { obstacleField } from './flight/obstacles/field.js';
 import { obstaclesFromScenery } from './flight/obstacles/from-scenery.js';
@@ -52,7 +54,15 @@ import { createCraftOrbitCamera } from './orbit-camera.js';
 import { createPointFollowCamera, type PointFollowCamera } from './point-follow-camera.js';
 import { assetsFor, createRenderers } from './renderers.js';
 import { CRAFT_START, createScene, GRAVITY, GROUND_LEVEL, type Scene } from './scene.js';
-import { mapTrees } from './scenery.js';
+import { mapTrees, setMapGround, TREES } from './scenery.js';
+import {
+  createWorldTerrain,
+  DATUM_ALTITUDE_M,
+  FIELD_LOCATION,
+  terrainGround,
+  WORLD_FRAME,
+  waitForGuard,
+} from './terrain.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
@@ -66,9 +76,21 @@ const CLOUD_SETTINGS = {
   farSoftness: 0.85,
 };
 
-// The flight model: aircraft with flight data fly (airborne start, or ?start=ground on the
-// wheels); the others are shown at the start point so their model can still be viewed.
-const ground = flatGround(GROUND_LEVEL);
+// The world's terrain round the home field, Jelenia Góra (src/terrain.ts). The scenery guard keeps
+// the ground under every tree resident; the step gate below adds the aircraft's and waits for it.
+const terrain = createWorldTerrain();
+const SCENERY_GUARD: TerrainAnchor = {
+  position: { x: 0, y: 0, z: 0 },
+  guardRadiusM: TREES.extentM * Math.SQRT2 + 1000,
+};
+terrain.setGuard([SCENERY_GUARD]);
+await waitForGuard(terrain);
+const ground = terrainGround(terrain, GROUND_LEVEL);
+const groundHeight = (x: number, z: number): number => ground(x, z).heightM;
+setMapGround(groundHeight);
+
+// The flight model: aircraft with flight data fly (on the wheels at the home field, or ?start=air
+// airborne); the others are shown at the start point so their model can still be viewed.
 // buildings and trees the aircraft and its debris can hit (damage model §9)
 const obstacles = obstacleField(obstaclesFromScenery(AIRFIELDS, mapTrees(), GROUND_LEVEL));
 const flightData = FLIGHT_DATA[aircraft];
@@ -76,14 +98,13 @@ const airframe =
   flightData === undefined
     ? undefined
     : buildAirframe(await fetchAircraftFiles(aircraft), flightData);
-const startKind =
-  new URLSearchParams(window.location.search).get('start') === 'ground' ? 'ground' : 'air';
+const startKind = startFromSearch(window.location.search);
 const start =
   airframe === undefined
     ? undefined
     : startKind === 'ground'
       ? groundStart(airframe, ground)
-      : airStart(airframe, ground);
+      : airStart(airframe, ground, DATUM_ALTITUDE_M);
 
 const world = createWorld();
 const scene = createScene(
@@ -103,6 +124,7 @@ function flightSystems(): System[] {
     start,
     gravity: GRAVITY,
     obstacles,
+    datumAltitudeM: DATUM_ALTITUDE_M,
   });
   const base = airframe;
   return [
@@ -128,7 +150,7 @@ const loop = createSimulationLoop({
   systems: [
     createEnvironmentSystem({
       startTime: '2026-06-21T10:00:00Z',
-      location: { latitudeDeg: 50, longitudeDeg: 20, altitudeM: 0 },
+      location: FIELD_LOCATION,
       timeScale: 60,
       timeZone: 'UTC',
       atmosphere: { turbidity: 1 },
@@ -148,6 +170,15 @@ const loop = createSimulationLoop({
   ],
   driver: createAnimationFrameDriver(),
 });
+
+// The terrain guard follows the aircraft; a step waits until the ground under it is resident
+// (USF ADR 0018 §5.5, §6).
+loop.addStepGate(
+  createTerrainStepGate(terrain, () => {
+    const p = world.get(scene.craft, LocalTransform)?.position;
+    return p === undefined ? [SCENERY_GUARD] : [SCENERY_GUARD, { position: p, guardRadiusM: 2000 }];
+  }),
+);
 
 /** Camera input is the frame channel, never `consumeStep` (USF ADR 0007 §3.4). */
 const frameInput = (): InputReader => input.frameReader();
@@ -176,7 +207,9 @@ function createCameras(
       },
       {
         id: 'orbit',
-        camera: createCraftOrbitCamera(target.craft, frameInput, cameraFloor(GROUND_LEVEL)),
+        camera: createCraftOrbitCamera(target.craft, frameInput, (x, z) =>
+          cameraFloor(groundHeight(x, z)),
+        ),
       },
       {
         id: 'free',
@@ -223,7 +256,7 @@ const cockpitCamera = createCockpitCamera(
   }),
 );
 // No camera ever goes below the terrain.
-const cameras = keepAboveGround(createCameras(scene, followCamera, cockpitCamera), GROUND_LEVEL);
+const cameras = keepAboveGround(createCameras(scene, followCamera, cockpitCamera), groundHeight);
 // Force and moment vectors on the aircraft (key V), sized by its wing span.
 const spanM =
   airframe === undefined
@@ -320,8 +353,20 @@ if (container === null) {
 createRoot(container).render(
   <StrictMode>
     <UsfProvider loop={loop} world={world}>
-      <SimulationView renderers={renderers} camera={cameras} assets={ASSETS} shadows>
+      {/* logarithmic depth: the strips lie centimetres above the terrain (src/runway-renderer.tsx).
+          Not 'auto' (reversed-Z): USF 0.9.0's experimental volumetric clouds render with a camera
+          that reversed-Z cannot update. */}
+      <SimulationView
+        renderers={renderers}
+        camera={cameras}
+        assets={ASSETS}
+        frame={WORLD_FRAME}
+        depthBuffer="logarithmic"
+        shadows
+      >
         <CameraLens fov={CAMERA_FOV} far={CAMERA_FAR} />
+        {/* the terrain before the sky (USF ADR 0018 §7.7); the lens keeps the far plane */}
+        <TerrainLayer terrain={terrain} />
         <SkyDome />
         {/* the Sun's shadow box follows the aircraft (USF ADR 0017) */}
         <SunLight shadow={{ focus: scene.craft }} />

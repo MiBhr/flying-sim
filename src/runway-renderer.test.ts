@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rectsGeometry } from './runway-renderer.js';
+import { RUNWAY_LAYER_LIFT_M, rectsGeometry } from './runway-renderer.js';
 
 describe('rectsGeometry', () => {
   it('two triangles per rectangle, wound to face +Y, covering the rectangle', () => {
@@ -17,5 +17,15 @@ describe('rectsGeometry', () => {
     g.computeBoundingBox();
     expect(g.boundingBox?.min.toArray()).toEqual([-1, 0, -5]);
     expect(g.boundingBox?.max.toArray()).toEqual([3, 0, 1]);
+  });
+
+  it('lifted: every vertex at the given height, the strip layers a few centimetres apart', () => {
+    const g = rectsGeometry([{ centerX: 0, centerZ: 0, widthM: 2, lengthM: 2 }], 0.08);
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      expect(p.getY(i)).toBeCloseTo(0.08, 6);
+    }
+    expect(RUNWAY_LAYER_LIFT_M).toBeGreaterThanOrEqual(0.03);
+    expect(3 * RUNWAY_LAYER_LIFT_M).toBeLessThanOrEqual(0.2);
   });
 });

@@ -38,6 +38,12 @@ describe('scene', () => {
     });
   });
 
+  it('the ground is not drawn (the terrain layer draws it)', () => {
+    const world = createWorld();
+    const scene = createScene(world, { airframe, start });
+    expect(world.has(scene.ground, Renderable)).toBe(false);
+  });
+
   it('the scenery is drawn only: no collider, the flight model keeps the flat ground', () => {
     const world = createWorld();
     const scene = createScene(world, { airframe, start });

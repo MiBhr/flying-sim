@@ -96,6 +96,7 @@ describe('minimap', () => {
     const t = {
       kind: 'broadleaf',
       x: 0,
+      y: 0,
       z: 0,
       heightM: 15,
       crownM: 10,

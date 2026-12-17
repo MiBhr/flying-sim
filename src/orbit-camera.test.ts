@@ -32,7 +32,7 @@ function fakeInput(): FakeInput {
 const FLOOR = 0.5;
 
 /** The scene with the craft at `craftY` (default: its start), committed once. */
-function setup(craftY?: number) {
+function setup(craftY?: number, floor: number | ((x: number, z: number) => number) = FLOOR) {
   const world = createWorld();
   const scene = createScene(world);
   world.beginStep();
@@ -45,7 +45,7 @@ function setup(craftY?: number) {
   world.beginStep();
   world.endStep();
   const fake = fakeInput();
-  const camera = createCraftOrbitCamera(scene.craft, fake.reader, FLOOR);
+  const camera = createCraftOrbitCamera(scene.craft, fake.reader, floor);
   const update = (frameDt = 0.5): Transform => {
     const pose = camera.update({ frameDt, alpha: 0, world });
     if (pose === undefined) {
@@ -139,5 +139,13 @@ describe('craft orbit camera', () => {
     const atFloor = s.update(0).position.y;
     s.fake.axes.orbitY = -1;
     expect(s.update(0.1).position.y).toBeGreaterThan(atFloor + 0.1);
+  });
+
+  it('with a ground function, the floor is the ground under the craft', () => {
+    const s = setup(30, (x, z) => (x === CRAFT_START.x && z === CRAFT_START.z ? 20 : -1000));
+    s.fake.axes.orbitY = 1;
+    for (let i = 0; i < 20; i += 1) {
+      expect(s.update(0.5).position.y).toBeGreaterThanOrEqual(20 - 1e-9);
+    }
   });
 });

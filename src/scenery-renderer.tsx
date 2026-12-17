@@ -31,7 +31,7 @@ function treeMeshes(material: MeshStandardMaterial): InstancedMesh[] {
       const mesh = new InstancedMesh(geometries[kind], material, ofKind.length);
       ofKind.forEach((t, i) => {
         q.setFromAxisAngle(up, t.yawRad);
-        m.compose(new Vector3(t.x, 0, t.z), q, new Vector3(t.crownM, t.heightM, t.crownM));
+        m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.crownM, t.heightM, t.crownM));
         mesh.setMatrixAt(i, m);
         const s = 0.8 + 0.35 * t.shade;
         mesh.setColorAt(i, c.setRGB(s * 0.97, s, s * 0.92));

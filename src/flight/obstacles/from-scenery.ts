@@ -17,6 +17,7 @@ const TREE_SHAPE = {
   conifer: { crownY: 0.575, crownRy: 0.425, crownRxz: 0.4, trunkR: 0.06 },
 } as const;
 
+/** Buildings stand on `groundY` (their airfield's level); each tree on its own base `y`. */
 export function obstaclesFromScenery(
   airfields: readonly Airfield[],
   trees: readonly Tree[],
@@ -40,13 +41,13 @@ export function obstaclesFromScenery(
     const s = TREE_SHAPE[tree.kind];
     out.push({
       kind: 'trunk',
-      base: { x: tree.x, y: groundY, z: tree.z },
+      base: { x: tree.x, y: tree.y, z: tree.z },
       heightM: s.crownY * tree.heightM,
       radiusM: s.trunkR * tree.crownM,
     });
     out.push({
       kind: 'crown',
-      center: { x: tree.x, y: groundY + s.crownY * tree.heightM, z: tree.z },
+      center: { x: tree.x, y: tree.y + s.crownY * tree.heightM, z: tree.z },
       radii: {
         x: s.crownRxz * tree.crownM,
         y: s.crownRy * tree.heightM,

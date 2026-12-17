@@ -4,6 +4,7 @@ import {
   aircraftFromSearch,
   DEFAULT_AIRCRAFT,
   searchWithAircraft,
+  startFromSearch,
 } from './aircraft-select.js';
 
 describe('aircraft selection', () => {
@@ -15,6 +16,14 @@ describe('aircraft selection', () => {
       'bristol_f2b',
       'pzl_los',
     ]);
+  });
+
+  it('the default is the Fokker D.VII, started on its wheels at the home field', () => {
+    expect(DEFAULT_AIRCRAFT).toBe('fokker_d7');
+    expect(startFromSearch('')).toBe('ground');
+    expect(startFromSearch('?start=ground')).toBe('ground');
+    expect(startFromSearch('?aircraft=albatros_b2&start=air')).toBe('air');
+    expect(startFromSearch('?start=orbit')).toBe('ground');
   });
 
   it('reads the aircraft from the address, falling back to the default', () => {

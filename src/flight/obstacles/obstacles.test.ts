@@ -159,7 +159,16 @@ describe('obstacleField', () => {
 describe('obstaclesFromScenery', () => {
   it('every building is a box standing on the ground, every tree a trunk and a crown', () => {
     const trees = [
-      { kind: 'broadleaf' as const, x: 100, z: 200, heightM: 12, crownM: 8, yawRad: 0, shade: 0.5 },
+      {
+        kind: 'broadleaf' as const,
+        x: 100,
+        y: 0,
+        z: 200,
+        heightM: 12,
+        crownM: 8,
+        yawRad: 0,
+        shade: 0.5,
+      },
     ];
     const obstacles = obstaclesFromScenery(AIRFIELDS, trees, 0);
     const buildings = AIRFIELDS.reduce((n, a) => n + a.buildings.length, 0);
@@ -173,5 +182,24 @@ describe('obstaclesFromScenery', () => {
         expect(o.center.y - o.size.y / 2).toBeCloseTo(0, 6);
       }
     }
+  });
+
+  it('a tree on raised ground: its trunk and crown stand on its own base', () => {
+    const tree = {
+      kind: 'conifer' as const,
+      x: 3000,
+      y: 42,
+      z: -2000,
+      heightM: 20,
+      crownM: 7,
+      yawRad: 0,
+      shade: 0.5,
+    };
+    const obstacles = obstaclesFromScenery([], [tree], 0);
+    expect(obstacles.find((o) => o.kind === 'trunk')).toMatchObject({
+      base: { x: 3000, y: 42, z: -2000 },
+    });
+    const crown = obstacles.find((o) => o.kind === 'crown');
+    expect(crown?.kind === 'crown' && crown.center.y).toBeGreaterThan(42 + 10);
   });
 });

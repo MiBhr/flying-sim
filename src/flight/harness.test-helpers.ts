@@ -55,7 +55,7 @@ export async function createHeadlessFlight(
   start: 'air' | 'ground' | ((airframe: Airframe) => StartSpec),
   script: (t: number) => FakeInput = () => ({}),
   change?: (data: AircraftFlightData) => AircraftFlightData,
-  options: { readonly obstacles?: ObstacleField } = {},
+  options: { readonly obstacles?: ObstacleField; readonly datumAltitudeM?: number } = {},
 ): Promise<HeadlessFlight> {
   const airframe = await loadAirframe(id, change);
   const ground = flatGround(0);
@@ -63,7 +63,7 @@ export async function createHeadlessFlight(
     typeof start === 'function'
       ? start(airframe)
       : start === 'air'
-        ? airStart(airframe, ground)
+        ? airStart(airframe, ground, options.datumAltitudeM)
         : groundStart(airframe, ground);
   const world = createWorld();
   const entity = world.createEntity();
@@ -78,6 +78,7 @@ export async function createHeadlessFlight(
     start: spec,
     gravity: GRAVITY,
     ...(options.obstacles === undefined ? {} : { obstacles: options.obstacles }),
+    ...(options.datumAltitudeM === undefined ? {} : { datumAltitudeM: options.datumAltitudeM }),
   });
   const systems: System[] = [
     flight,

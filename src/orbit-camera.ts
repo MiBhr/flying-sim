@@ -91,7 +91,7 @@ export function maxPitchAbove(targetY: number, distance: number, floorY: number)
 
 /**
  * Orbit camera on `target`, in world axes (it does not turn with the craft), never below
- * `floorY` (world height, m).
+ * `floorY` (world height, m; a function: the floor under the target).
  *
  * - `orbitX` (] = +1): turn; ] counter-clockwise seen from above, [ clockwise.
  * - `orbitY` (\ = +1): tilt; ' raises the camera, \ lowers it.
@@ -105,7 +105,7 @@ export function maxPitchAbove(targetY: number, distance: number, floorY: number)
 export function createCraftOrbitCamera(
   target: Entity,
   input: () => InputReader,
-  floorY: number,
+  floorY: number | ((x: number, z: number) => number),
 ): CameraController {
   let yaw = ORBIT_YAW;
   let pitch = ORBIT_PITCH;
@@ -125,7 +125,8 @@ export function createCraftOrbitCamera(
         pitch = clamp(pitch, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
         return undefined;
       }
-      const floorPitch = maxPitchAbove(t.position.y, distance, floorY);
+      const floor = typeof floorY === 'number' ? floorY : floorY(t.position.x, t.position.z);
+      const floorPitch = maxPitchAbove(t.position.y, distance, floor);
       pitch = clamp(pitch, -ORBIT_PITCH_LIMIT, Math.min(ORBIT_PITCH_LIMIT, floorPitch));
       const rotation: Quat = quatMultiply(
         quatFromAxisAngle(AXIS_Y, yaw),

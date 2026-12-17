@@ -1,5 +1,6 @@
-// The scene: a static ground, the airfields' grass strips drawn on it (src/airfields.ts), the
-// scenery round them (src/scenery.ts) and the aircraft. An aircraft with flight data is a dynamic body
+// The scene: a static ground (a collider only – the terrain layer draws the ground, src/terrain.ts),
+// the airfields' grass strips (src/airfields.ts), the scenery round them (src/scenery.ts) and the
+// aircraft. An aircraft with flight data is a dynamic body
 // moved by the flight model (src/flight); one without is a kinematic body at the start point, so
 // its model can still be viewed. World changes from the UI go through `loop.schedule` (USF A-5).
 
@@ -14,7 +15,7 @@ import { applyStart, type StartSpec } from './flight/system.js';
 /** m/s², passed to the physics system. */
 export const GRAVITY: Vec3 = { x: 0, y: -9.81, z: 0 };
 
-/** Height of the terrain surface (the top of the ground box), m. */
+/** Height of every airfield's ground (src/terrain.ts flattens them into it), m. */
 export const GROUND_LEVEL = 0;
 const GROUND_THICKNESS = 0.2; // m
 /** Side of the square ground, m: its edge lies past the default 50 km visibility, in the fog. */
@@ -55,7 +56,6 @@ export function createScene(world: World, flying?: FlyingCraft): Scene {
     size: { x: GROUND_SIZE, y: GROUND_THICKNESS, z: GROUND_SIZE },
   });
   world.add(ground, RigidBody, { type: 'static' });
-  world.add(ground, Renderable, { kind: 'ground' });
 
   const runways = AIRFIELDS.map((a) => {
     const runway = world.createEntity();

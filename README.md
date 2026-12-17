@@ -67,9 +67,15 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## Map
 
-Flat ground (the flight model has no terrain yet) with two grass airfields:
+The world is centred on the home field at Jelenia Góra (EPJG, 50.8989° N 15.7856° E, 340 m above
+sea level), drawn with USF terrain (`@usf/render/terrain`, `src/terrain.ts`). The relief is
+synthetic for now (seeded, about 250…380 m within 15 km) until real elevation data is wired in.
+Both airfields are flattened into the world plane y = 0; trees stand on the ground under them, and
+the flight model, the cameras and the air's density (height above sea level) use the terrain.
+The Fokker D.VII starts on its wheels at the home field; `?start=air` starts 1000 m above it,
+`?aircraft=<id>` picks another aircraft. Two grass airfields:
 
-- **Home** (ground start, `?start=ground`): 800 m × 60 m, take-off to the north (000°), a landing
+- **Home** (the ground start): 800 m × 60 m, take-off to the north (000°), a landing
   T, canvas and arched hangars, a control hut and sheds west of the strip, a farm east of it.
 - **Farm strip**: 10 km from home on a bearing of 143° (south-east), 600 m × 40 m, take-off to
   070° or 250°, mown across the strip, with a barn, a farmhouse, an aircraft shed and a windsock

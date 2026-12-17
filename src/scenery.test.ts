@@ -6,6 +6,17 @@ import { placeTrees, TREES, type Tree, treeTiles } from './scenery.js';
 const trees = placeTrees(TREES, AIRFIELDS);
 
 describe('trees', () => {
+  it('stand on the given ground; trees that would reach an approach on raised ground are left out', () => {
+    const ground = (x: number, z: number) => 50 + 0.001 * x - 0.002 * z;
+    const raised = placeTrees(TREES, AIRFIELDS, ground);
+    expect(raised.length).toBeGreaterThan(0);
+    for (const t of raised.slice(0, 500)) {
+      expect(t.y).toBe(ground(t.x, t.z));
+    }
+    expect(raised.length).toBeLessThan(trees.length);
+    expect(trees.every((t) => t.y === 0)).toBe(true);
+  });
+
   it('deterministic: the same seed gives the same trees, another seed others', () => {
     expect(placeTrees(TREES, AIRFIELDS)).toEqual(trees);
     expect(placeTrees({ ...TREES, seed: TREES.seed + 1 }, AIRFIELDS)).not.toEqual(trees);

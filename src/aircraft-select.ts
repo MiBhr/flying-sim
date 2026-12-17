@@ -11,7 +11,15 @@ export const AIRCRAFT = [
 
 export type AircraftId = (typeof AIRCRAFT)[number]['id'];
 
-export const DEFAULT_AIRCRAFT: AircraftId = 'fokker_ev_stec';
+export const DEFAULT_AIRCRAFT: AircraftId = 'fokker_d7';
+
+/**
+ * Where the aircraft starts: on its wheels at the home field (Jelenia Góra), or with ?start=air
+ * in level flight 1000 m above it.
+ */
+export function startFromSearch(search: string): 'air' | 'ground' {
+  return new URLSearchParams(search).get('start') === 'air' ? 'air' : 'ground';
+}
 
 const QUERY_KEY = 'aircraft';
 
