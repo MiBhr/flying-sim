@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Tree } from './scenery.js';
 import { leafTexture, TREE_VARIANTS, treeModel, treeVariant } from './tree-models.js';
+import type { Tree } from './trees.js';
 
 describe('treeModel', () => {
   for (const kind of ['broadleaf', 'conifer'] as const) {

@@ -1,5 +1,5 @@
 // Where the terrain's tiles come from: the real tileset generated round Jelenia Góra (Copernicus
-// heights, ESA WorldCover; made with tools/terrain, kept out of git), or, where it has not been
+// heights, ESA WorldCover, OpenStreetMap; made with tools/terrain, kept out of git), or, where it has not been
 // generated, a seeded synthetic relief.
 
 import {
@@ -68,7 +68,8 @@ export async function chooseTerrainSource(
     baseUrl,
     fetchTile,
     summary:
-      'Terrain: © DLR e.V., Airbus Defence and Space GmbH, Copernicus, ESA; © ESA WorldCover 2021',
+      'Terrain: © DLR e.V., Airbus Defence and Space GmbH, Copernicus, ESA; © ESA WorldCover 2021' +
+      (tileset.layers.features === undefined ? '' : '; © OpenStreetMap contributors'),
     credits: tileset.attribution,
   };
 }

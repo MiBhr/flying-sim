@@ -1,12 +1,10 @@
-// Draws the scenery (src/scenery.ts): the buildings of every airfield as one mesh, and the trees
-// at two levels of detail (src/tree-lod.ts): far ones instanced in one mesh per 2 km tile and kind
-// (so tiles off screen, and outside the Sun's shadow box, are culled), near ones in full
-// (src/tree-models.ts: limbs and textured leaf cards), one mesh per archetype and part, refilled as
-// the camera moves. All cast and receive the Sun's shadow. Drawn after the grass strip decal
-// (render order 0).
+// Draws the trees of the map (src/trees.ts) round the camera, at two levels of detail
+// (src/tree-lod.ts): far ones instanced in one mesh per map tile and kind (so tiles off screen, and
+// outside the Sun's shadow box, are culled), near ones in full (src/tree-models.ts: limbs and
+// textured leaf cards), one mesh per archetype and part, refilled as the camera moves. All cast and
+// receive the Sun's shadow. Tiles come and go as the camera moves, one a frame.
 
 import { useFrame } from '@react-three/fiber';
-import type { RendererProps } from '@usf/render';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import {
   type BufferGeometry,
@@ -29,13 +27,15 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three';
-import { AIRFIELDS } from './airfields.js';
-import { mapTrees, type Tree, type TreeKind, treeTiles } from './scenery.js';
-import { buildingsGeometry, unitTreeGeometry } from './scenery-geometry.js';
-import { NEAR_M, REFILL_M, TreeGrid, treeLodUniforms, withTreeLod } from './tree-lod.js';
+import { unitTreeGeometry } from './far-tree.js';
+import { NEAR_M, REFILL_M, treeLodUniforms, withTreeLod } from './tree-lod.js';
 import { leafTexture, TREE_VARIANTS, treeModel, treeVariant } from './tree-models.js';
+import type { MapTrees, Tree, TreeKind, TreeTile } from './trees.js';
 
-const TILE_M = 2000;
+/** Trees of the tiles this near the camera are drawn, m: past it a tree is under a pixel or two. */
+const VIEW_M = 5000;
+/** A tile farther than this is drawn with the simplest trees, m: there a tree is under 8 pixels. */
+const DISTANT_M = 1800;
 const KINDS: readonly TreeKind[] = ['broadleaf', 'conifer'];
 /** Leaf texels below this alpha are cut out. */
 const LEAF_ALPHA_TEST = 0.45;
@@ -78,21 +78,29 @@ interface TreeMaterials {
   readonly leavesDepth: Record<TreeKind, MeshDepthMaterial>;
 }
 
-/** The trees of the map, both levels of detail, under one group. */
+/** A tile's trees as the GPU takes them, and its far meshes. */
+interface DrawnTile {
+  readonly tile: TreeTile;
+  /** Per tree: its instance matrix (16), colour (3) and archetype. */
+  readonly matrices: Float32Array;
+  readonly colours: Float32Array;
+  readonly archetypeOf: Uint8Array;
+  readonly far: readonly { readonly kind: TreeKind; readonly mesh: InstancedMesh }[];
+}
+
+/** The trees round the camera, both levels of detail, under one group. */
 class TreeView {
   readonly group = new Group();
   private readonly uniforms = treeLodUniforms();
   private readonly materials: TreeMaterials;
-  private readonly farGeometries: BufferGeometry[] = [];
+  private readonly farGeometry: Record<TreeKind, BufferGeometry>;
+  private readonly distantGeometry: Record<TreeKind, BufferGeometry>;
+  private readonly firstOf: Readonly<Record<TreeKind, number>>;
   private readonly archetypes: NearArchetype[] = [];
-  /** Per tree: its instance matrix (16), colour (3) and archetype. */
-  private readonly matrices: Float32Array;
-  private readonly colours: Float32Array;
-  private readonly archetypeOf: Uint8Array;
-  private readonly grid: TreeGrid;
+  private readonly drawn = new Map<string, DrawnTile>();
   private filledAt: Vector3 | undefined;
 
-  constructor(trees: readonly Tree[]) {
+  constructor(private readonly trees: MapTrees) {
     const u = this.uniforms;
     const depth = (map?: DataTexture): MeshDepthMaterial =>
       new MeshDepthMaterial({
@@ -128,7 +136,7 @@ class TreeView {
       },
     };
 
-    const firstOf: Record<TreeKind, number> = { broadleaf: 0, conifer: TREE_VARIANTS.broadleaf };
+    this.firstOf = { broadleaf: 0, conifer: TREE_VARIANTS.broadleaf };
     for (const kind of KINDS) {
       for (let v = 0; v < TREE_VARIANTS[kind]; v++) {
         const model = treeModel(kind, v);
@@ -136,57 +144,94 @@ class TreeView {
       }
     }
 
-    this.matrices = new Float32Array(trees.length * 16);
-    this.colours = new Float32Array(trees.length * 3);
-    this.archetypeOf = new Uint8Array(trees.length);
+    this.farGeometry = {
+      broadleaf: unitTreeGeometry('broadleaf'),
+      conifer: unitTreeGeometry('conifer'),
+    };
+    this.distantGeometry = {
+      broadleaf: unitTreeGeometry('broadleaf', true),
+      conifer: unitTreeGeometry('conifer', true),
+    };
+  }
+
+  private draw(tile: TreeTile): DrawnTile {
+    const { trees } = tile;
+    const matrices = new Float32Array(trees.length * 16);
+    const colours = new Float32Array(trees.length * 3);
+    const archetypeOf = new Uint8Array(trees.length);
     const m = new Matrix4();
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);
     trees.forEach((t, i) => {
       q.setFromAxisAngle(up, t.yawRad);
       m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.crownM, t.heightM, t.crownM));
-      m.toArray(this.matrices, i * 16);
-      this.colours.set(shadeOf(t), i * 3);
-      this.archetypeOf[i] = firstOf[t.kind] + treeVariant(t);
+      m.toArray(matrices, i * 16);
+      colours.set(shadeOf(t), i * 3);
+      archetypeOf[i] = this.firstOf[t.kind] + treeVariant(t);
     });
-    this.grid = new TreeGrid(trees);
-
-    // the far level: every tree, one mesh per tile and kind
-    const far: Record<TreeKind, BufferGeometry> = {
-      broadleaf: unitTreeGeometry('broadleaf'),
-      conifer: unitTreeGeometry('conifer'),
-    };
-    this.farGeometries.push(far.broadleaf, far.conifer);
-    const index = new Map(trees.map((t, i) => [t, i]));
-    for (const tile of treeTiles([...trees], TILE_M)) {
-      for (const kind of KINDS) {
-        const ofKind = tile.filter((t) => t.kind === kind);
-        if (ofKind.length === 0) {
-          continue;
-        }
-        const mesh = new InstancedMesh(far[kind], this.materials.far, ofKind.length);
-        mesh.customDepthMaterial = this.materials.farDepth;
-        const colour = new InstancedBufferAttribute(new Float32Array(ofKind.length * 3), 3);
-        mesh.instanceColor = colour;
-        ofKind.forEach((t, k) => {
-          const i = index.get(t) ?? 0;
-          mesh.instanceMatrix.array.set(this.matrices.subarray(i * 16, i * 16 + 16), k * 16);
-          colour.array.set(this.colours.subarray(i * 3, i * 3 + 3), k * 3);
-        });
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.computeBoundingSphere();
-        this.group.add(mesh);
+    const far: { kind: TreeKind; mesh: InstancedMesh }[] = [];
+    for (const kind of KINDS) {
+      const ids = trees.flatMap((t, i) => (t.kind === kind ? [i] : []));
+      if (ids.length === 0) {
+        continue;
       }
+      const mesh = new InstancedMesh(this.farGeometry[kind], this.materials.far, ids.length);
+      mesh.customDepthMaterial = this.materials.farDepth;
+      const colour = new InstancedBufferAttribute(new Float32Array(ids.length * 3), 3);
+      mesh.instanceColor = colour;
+      ids.forEach((i, k) => {
+        mesh.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), k * 16);
+        colour.array.set(colours.subarray(i * 3, i * 3 + 3), k * 3);
+      });
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      this.group.add(mesh);
+      far.push({ kind, mesh });
     }
+    return { tile, matrices, colours, archetypeOf, far };
   }
 
-  /** Follows the camera: the split's viewer position, and the near trees when it has moved. */
+  /** Follows the camera: the split's viewer position, the tiles in view and the near trees. */
   update(camera: Camera): void {
     const eye = this.uniforms.uTreeViewer.value;
     camera.getWorldPosition(eye);
+    const wanted = new Set<string>();
+    let changed = false;
+    for (const key of this.trees.keysAround(eye.x, eye.z, VIEW_M)) {
+      const id = `${key.x},${key.y}`;
+      wanted.add(id);
+      if (changed || this.drawn.has(id)) {
+        continue;
+      }
+      const tile = this.trees.tile(key);
+      if (tile !== undefined) {
+        this.drawn.set(id, this.draw(tile));
+        changed = true;
+      }
+    }
+    for (const [id, d] of this.drawn) {
+      if (!wanted.has(id)) {
+        for (const { mesh } of d.far) {
+          this.group.remove(mesh);
+          mesh.dispose();
+        }
+        this.drawn.delete(id);
+        continue;
+      }
+      for (const { kind, mesh } of d.far) {
+        const sphere = mesh.boundingSphere;
+        const distant =
+          sphere !== null && eye.distanceTo(sphere.center) - sphere.radius > DISTANT_M;
+        mesh.geometry = (distant ? this.distantGeometry : this.farGeometry)[kind];
+      }
+    }
     const at = this.filledAt;
-    if (at !== undefined && (eye.x - at.x) ** 2 + (eye.z - at.z) ** 2 < REFILL_M * REFILL_M) {
+    if (
+      !changed &&
+      at !== undefined &&
+      (eye.x - at.x) ** 2 + (eye.z - at.z) ** 2 < REFILL_M * REFILL_M
+    ) {
       return;
     }
     this.filledAt = eye.clone();
@@ -194,21 +239,23 @@ class TreeView {
   }
 
   private refill(x: number, z: number): void {
-    const byArchetype: number[][] = this.archetypes.map(() => []);
-    for (const i of this.grid.near(x, z, NEAR_M + REFILL_M)) {
-      byArchetype[this.archetypeOf[i] ?? 0]?.push(i);
+    const byArchetype: { from: DrawnTile; i: number }[][] = this.archetypes.map(() => []);
+    for (const from of this.drawn.values()) {
+      for (const i of from.tile.grid.near(x, z, NEAR_M + REFILL_M)) {
+        byArchetype[from.archetypeOf[i] ?? 0]?.push({ from, i });
+      }
     }
     this.archetypes.forEach((a, k) => {
-      const ids = byArchetype[k] ?? [];
-      const meshes = this.meshesFor(a, ids.length);
+      const trees = byArchetype[k] ?? [];
+      const meshes = this.meshesFor(a, trees.length);
       const matrix = meshes.leaves.instanceMatrix;
       const colour = meshes.leaves.instanceColor;
-      ids.forEach((i, n) => {
-        matrix.array.set(this.matrices.subarray(i * 16, i * 16 + 16), n * 16);
-        colour?.array.set(this.colours.subarray(i * 3, i * 3 + 3), n * 3);
+      trees.forEach(({ from, i }, n) => {
+        matrix.array.set(from.matrices.subarray(i * 16, i * 16 + 16), n * 16);
+        colour?.array.set(from.colours.subarray(i * 3, i * 3 + 3), n * 3);
       });
-      meshes.leaves.count = ids.length;
-      meshes.bark.count = ids.length;
+      meshes.leaves.count = trees.length;
+      meshes.bark.count = trees.length;
       matrix.needsUpdate = true;
       if (colour !== null) {
         colour.needsUpdate = true;
@@ -255,7 +302,8 @@ class TreeView {
       }
     }
     for (const g of [
-      ...this.farGeometries,
+      ...Object.values(this.farGeometry),
+      ...Object.values(this.distantGeometry),
       ...this.archetypes.flatMap((a) => [a.bark, a.leaves]),
     ]) {
       g.dispose();
@@ -275,24 +323,9 @@ class TreeView {
   }
 }
 
-export function SceneryRenderer(_props: RendererProps): ReactNode {
-  const scenery = useMemo(() => {
-    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    return { material, buildings: buildingsGeometry(AIRFIELDS), trees: new TreeView(mapTrees()) };
-  }, []);
-  useEffect(
-    () => () => {
-      scenery.buildings.dispose();
-      scenery.trees.dispose();
-      scenery.material.dispose();
-    },
-    [scenery],
-  );
-  useFrame(({ camera }) => scenery.trees.update(camera));
-  return (
-    <group>
-      <mesh geometry={scenery.buildings} material={scenery.material} castShadow receiveShadow />
-      <primitive object={scenery.trees.group} />
-    </group>
-  );
+export function TreeLayer({ trees }: { readonly trees: MapTrees }): ReactNode {
+  const view = useMemo(() => new TreeView(trees), [trees]);
+  useEffect(() => () => view.dispose(), [view]);
+  useFrame(({ camera }) => view.update(camera));
+  return <primitive object={view.group} />;
 }

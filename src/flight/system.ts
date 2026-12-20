@@ -108,6 +108,29 @@ export function turnedStart(start: StartSpec, yawRad: number): StartSpec {
   };
 }
 
+/**
+ * A start on the wheels set on the ground's slope under it: tilted with the ground about the point
+ * it stands over, so that every wheel keeps its height above the surface.
+ */
+export function onSlope(start: StartSpec, ground: GroundFn): StartSpec {
+  const k = start.kinematics;
+  const { x, z } = k.position;
+  const { heightM, normal } = ground(x, z);
+  // the shortest turn from world up to the normal
+  const w = 1 + normal.y;
+  const l = Math.hypot(normal.z, normal.x, w);
+  const tilt: Quat = { x: normal.z / l, y: 0, z: -normal.x / l, w: w / l };
+  const foot = { x, y: heightM, z };
+  return {
+    ...start,
+    kinematics: {
+      ...k,
+      position: vec3Add(foot, quatRotateVec3(tilt, vec3Sub(k.position, foot))),
+      rotation: quatMultiply(tilt, k.rotation),
+    },
+  };
+}
+
 /** A part that broke off in the last step (damage model spec §6): where the debris starts. */
 export interface BreakEvent {
   readonly id: string;

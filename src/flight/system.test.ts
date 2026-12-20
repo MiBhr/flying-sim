@@ -5,7 +5,7 @@ import { flatGround } from './ground.js';
 import { createHeadlessFlight } from './harness.test-helpers.js';
 import { GEAR_DOWN } from './subsystems/gear.js';
 import type { PistonEngineState } from './subsystems/piston-engine.js';
-import { airStart, type StartSpec, turnedStart } from './system.js';
+import { airStart, groundStart, onSlope, type StartSpec, turnedStart } from './system.js';
 
 function bankRad(rotation: Parameters<typeof quatRotateVec3>[0]): number {
   const right = quatRotateVec3(rotation, { x: 1, y: 0, z: 0 });
@@ -114,6 +114,30 @@ describe('ground start', () => {
     expect(Math.atan2(v.x, -v.z)).toBeCloseTo(heading - 2 * Math.PI, 1);
     expect(t.kinematics.position).toEqual(s.kinematics.position);
     expect(t.state).toBe(s.state);
+  });
+
+  it('a ground start on a slope: every wheel as high above the surface as on the flat', async () => {
+    const { airframe } = await createHeadlessFlight('fokker_d7', 'ground');
+    // rises 5 cm per metre to the east, falls 3 cm per metre to the south
+    const l = Math.hypot(0.05, 1, 0.03);
+    const normal = { x: -0.05 / l, y: 1 / l, z: 0.03 / l };
+    const slope = (x: number, z: number) => ({ heightM: 7 + 0.05 * x - 0.03 * z, normal });
+    const flat = turnedStart(groundStart(airframe, flatGround(0)), 1.1);
+    const tilted = onSlope(turnedStart(groundStart(airframe, slope), 1.1), slope);
+    const above = (s: StartSpec, point: Vec3, ground: typeof slope): number => {
+      const p = quatRotateVec3(s.kinematics.rotation, point);
+      const at = s.kinematics.position;
+      const g = ground(at.x + p.x, at.z + p.z);
+      return (at.y + p.y - g.heightM) * g.normal.y;
+    };
+    for (const leg of airframe.legs) {
+      expect(above(tilted, leg.contact, slope)).toBeCloseTo(
+        above(flat, leg.contact, flatGround(0)),
+        6,
+      );
+    }
+    // and on the flat it changes nothing
+    expect(onSlope(flat, flatGround(0))).toEqual(flat);
   });
 
   it('reset puts the aircraft back at its start', async () => {

@@ -1,5 +1,12 @@
 {
   "bounds": { "westDeg": 15, "southDeg": 50, "eastDeg": 17, "northDeg": 52 },
   "sources": "../../../terrain-data/raw",
-  "output": "../../public/terrain/jelenia-gora"
+  "output": "../../public/terrain/jelenia-gora",
+  "features": {
+    "files": [
+      "osm/dolnoslaskie-latest.osm.pbf",
+      "osm/liberecky-latest.osm.pbf",
+      "osm/kralovehradecky-latest.osm.pbf"
+    ]
+  }
 }

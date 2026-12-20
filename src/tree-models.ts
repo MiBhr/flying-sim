@@ -1,12 +1,12 @@
-// Near trees (src/scenery-renderer.tsx draws them within a few hundred metres of the camera): the
+// Near trees (src/tree-renderer.tsx draws them within a few hundred metres of the camera): the
 // look of the trees in sailtakk (sibling project: archetypes baked from ez-tree, leaf cards with an
 // alpha-tested texture, bent normals, instanced per archetype), grown here in code instead, so the
 // repository ships no third-party meshes or images and needs no new dependency.
 //
 // Each archetype is a tree of unit height and unit crown diameter standing on the origin, like
-// unitTreeGeometry (src/scenery-geometry.ts), so an instance scales it by its crown in x and z and
+// unitTreeGeometry (src/far-tree.ts), so an instance scales it by its crown in x and z and
 // its height in y, and its crown sits where the obstacle shapes (src/flight/obstacles/
-// from-scenery.ts) expect it. Two parts, each one geometry:
+// from-map.ts) expect it. Two parts, each one geometry:
 //   bark   — trunk and limbs, tapered tubes coloured per vertex;
 //   leaves — cards (quads) through the crown, textured with leafTexture(kind): a cluster of leaves
 //            for a broadleaf, a needle bough for a conifer. Their normals are bent out of the
@@ -17,7 +17,7 @@
 
 import { createRandom, type Random } from '@usf/core';
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
-import type { Tree, TreeKind } from './scenery.js';
+import type { Tree, TreeKind } from './trees.js';
 
 /** How many archetypes each kind has; a tree's own is `treeVariant(tree)`. */
 export const TREE_VARIANTS: Readonly<Record<TreeKind, number>> = { broadleaf: 3, conifer: 2 };
@@ -146,7 +146,7 @@ function direction(rng: Random): Vector3 {
   return new Vector3(r * Math.cos(a), y, r * Math.sin(a));
 }
 
-/** The broadleaf crown (as from-scenery.ts TREE_SHAPE): centre height, half-height, half-width. */
+/** The broadleaf crown (as from-map.ts TREE_SHAPE): centre height, half-height, half-width. */
 const CROWN = { y: 0.64, ry: 0.36, rxz: 0.5 } as const;
 
 interface Archetype {

@@ -1,17 +1,17 @@
-// Two levels of detail for the trees (drawn by src/scenery-renderer.tsx), as in sailtakk: within
+// Two levels of detail for the trees (drawn by src/tree-renderer.tsx), as in sailtakk: within
 // NEAR_M of the camera a tree is a full model (src/tree-models.ts: limbs and leaf cards), past it
-// the low-poly unitTreeGeometry (src/scenery-geometry.ts).
+// the low-poly unitTreeGeometry (src/far-tree.ts).
 //
 // The split is made per tree on the GPU, so it is exact every frame and costs no CPU: both levels
 // share the viewer's position as a uniform, and each level's vertex shader moves the vertices of
 // the instances on the other side of NEAR_M out of the clip volume (their triangles are culled).
-// The far level holds every tree, in static meshes per tile; the near level only those within
+// The far level holds every tree, in static meshes per map tile; the near level only those within
 // NEAR_M + REFILL_M of where the camera was when it was last filled (TreeGrid.near), refilled when
 // the camera has moved REFILL_M across the ground. The shadow pass uses the same split
 // (customDepthMaterial), so a tree never casts both shapes or none.
 
 import { type Material, ShaderChunk, Vector3 } from 'three';
-import type { Tree } from './scenery.js';
+import type { Tree } from './trees.js';
 
 /** Within this distance of the camera (m, to the tree's foot) a tree is drawn in full. */
 export const NEAR_M = 300;

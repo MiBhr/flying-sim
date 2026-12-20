@@ -9,7 +9,7 @@ import { GRAVITY } from '../scene.js';
 import type { AircraftFlightData } from './aircraft-data.js';
 import type { Airframe } from './airframe.js';
 import { type FlyingId, loadAirframe } from './airframes.test-helpers.js';
-import { flatGround } from './ground.js';
+import { flatGround, type GroundFn } from './ground.js';
 import type { Kinematics } from './model.js';
 import type { ObstacleField } from './obstacles/field.js';
 import { AircraftState, type AircraftStateData } from './state.js';
@@ -55,10 +55,15 @@ export async function createHeadlessFlight(
   start: 'air' | 'ground' | ((airframe: Airframe) => StartSpec),
   script: (t: number) => FakeInput = () => ({}),
   change?: (data: AircraftFlightData) => AircraftFlightData,
-  options: { readonly obstacles?: ObstacleField; readonly datumAltitudeM?: number } = {},
+  options: {
+    readonly obstacles?: ObstacleField;
+    readonly datumAltitudeM?: number;
+    /** Default: flat at 0. */
+    readonly ground?: GroundFn;
+  } = {},
 ): Promise<HeadlessFlight> {
   const airframe = await loadAirframe(id, change);
-  const ground = flatGround(0);
+  const ground = options.ground ?? flatGround(0);
   const spec =
     typeof start === 'function'
       ? start(airframe)

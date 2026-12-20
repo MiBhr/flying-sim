@@ -28,9 +28,9 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## How USF is used (USF Blueprint 2.9.0, OD-15)
 
-- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.9.0`).
+- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.10.0`).
 - `vendor/usf/packages/*` are part of this project's npm workspaces; the app depends on
-  `@usf/*` at the exact version (`0.9.0`).
+  `@usf/*` at the exact version (`0.10.0`).
 - No library build: the USF packages export TypeScript source, which Vite and `tsc` use directly.
 - The peer libraries (React, three.js, React Three Fiber) and the type packages use the exact
   versions pinned in USF's root `package.json`; `tsconfig.json` extends USF's strict base config.
@@ -67,35 +67,39 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## Map
 
-The home field is Jelenia Góra (EPJG, 341 m above sea level), drawn with USF terrain
-(`@usf/render/terrain`, `src/terrain.ts`). The ground over 15–17° E, 50–52° N is real: heights from
-Copernicus GLO-30, land cover from ESA WorldCover 2021 (woods, fields, towns and water at about 10 m).
-There are no roads, mapped buildings or real tree positions yet, and the world ends as a flat sea
-level at the region's edge, 55 km west of the field. Both airfields
-are flattened into the world plane y = 0; trees stand on the ground under them, and the flight
-model, the cameras and the air's density (height above sea level) use the terrain. The Fokker
-D.VII starts on its wheels at the threshold of runway 29R, lined up for take-off; `?start=air`
-starts 1000 m above it on the same heading, `?aircraft=<id>` picks another aircraft. Two grass
-airfields:
+The world is the real ground over 15–17° E, 50–52° N, drawn with USF terrain (`@usf/render/terrain`,
+`src/terrain.ts`), and the map data is its only source: nothing in it is invented or flattened.
 
-- **Home – Jelenia Góra (EPJG)**: the main grass runway 11L/29R, 850 m × 50 m, take-off on 29R
-  to 289°, its centre at the aerodrome reference point. The buildings (hangars, control hut,
-  workshop, barracks, a farm across the strip) are not surveyed: they keep the old test field's
-  layout, south of the strip. The parallel 620 m runway 11R/29L is not drawn yet.
-- **Farm strip**: 8.6 km from home to the west-south-west, in the valley, 600 m × 40 m, take-off to
-  070° or 250°, mown across the strip, with a barn, a farmhouse, an aircraft shed and a windsock
-  (hanging limp: the air is calm).
+| What | Source |
+|---|---|
+| Heights | Copernicus GLO-30 |
+| Woods, fields, towns, water (about 10 m) | ESA WorldCover 2021 |
+| Roads, railways, rivers, lakes, runways, buildings, single trees and tree rows | OpenStreetMap (Dolnośląskie, Liberecký and Královéhradecký kraj) |
 
-The map in the bottom right corner is a north-up topographic overview centred on the aircraft:
-woods, hedgerows and single trees, the strips and buildings, a 1 km grid, the heading, a scale
-bar and, at its edge, an arrow with the distance to an airfield out of view. Click it to change
-the scale (3 km, 8 km, 20 km across).
+It is the present-day map. Most buildings have no height or roof shape in the source, and trees no
+size or species: those are defaults by kind. There are no trees in the woods yet (they are ground
+colour only), no bridges or embankments, and the world ends as a flat sea level at the region's edge,
+55 km west of the field.
+
+The home field is Jelenia Góra (EPJG, 341 m above sea level). The Fokker D.VII starts on its wheels
+on the mapped grass runway 11/29 (803 m × 50 m), 30 m in from the end of runway 29, lined up for
+take-off to 295°; the runway follows the ground, up to 2 % steep. `?start=air` starts 1000 m above it on the
+same heading, `?aircraft=<id>` picks another aircraft. The flight model, the cameras and the air's density
+(height above sea level) use the terrain.
+
+Buildings and tree trunks are solid: the aircraft and its debris strike them; a crown only drags on
+the wing passing through it. Trees are drawn to 5 km, buildings to 8 km.
+
+The map in the bottom right corner is a north-up overview centred on the aircraft, drawn from the same
+tiles: land cover, roads, railways, rivers, buildings and runways, with a 1 km grid, the heading, a scale bar and, at its
+edge, an arrow with the distance to the home field when it is out of view. Click it to change the scale
+(3 km, 8 km, 20 km across).
 
 ### Terrain tiles
 
-The tiles (97 MB) are not in git. Without them the page flies over synthetic relief and says so at the
-bottom. To make them, from this folder, with the USF repository checked out beside it (the generator is
-not in the pinned USF release yet):
+The tiles (97 MB, and 38 MB of map features) are not in git. Without them the page flies over synthetic
+relief and says so at the bottom. To make them, from this folder, with the USF repository checked out
+beside it:
 
 ```bash
 node ../usf/packages/terrain/scripts/terrain-data.mjs sources tools/terrain/jelenia-gora.json
@@ -107,12 +111,13 @@ lists the six source files; put them in `../terrain-data/raw`, then (about 80 s)
 node ../usf/packages/terrain/scripts/terrain-data.mjs generate tools/terrain/jelenia-gora.json
 ```
 
-### Trees
+For the map features put the three OpenStreetMap extracts named in the configuration (addresses in
+USF's `docs/dependencies/openstreetmap.md`) in `../terrain-data/raw/osm`, then (about 2 min, 2.7 GB of
+memory):
 
-Trees over 20 km × 20 km round both: hedgerows, copses and single trees. None stands in an
-airfield's clear zone (±75 m home, ±55 m farm, and 60 m past each end) or reaches its 1:20
-approach and take-off surfaces (`src/obstacle-limits.ts`). Buildings and tree trunks are solid:
-the aircraft and its debris strike them; a crown only drags on the wing passing through it.
+```bash
+node ../usf/packages/terrain/scripts/terrain-data.mjs features tools/terrain/jelenia-gora.json
+```
 
 ## Damage
 
@@ -142,4 +147,8 @@ Proprietary, all rights reserved (`LICENSE`). Before distributing a build (USF B
 - include the third-party notices of the bundled libraries (React, three.js, React Three Fiber
   and others, MIT);
 - keep the HYG star data attribution visible (CC BY-SA 4.0; the text comes from
-  `BRIGHT_STARS.licence` and is shown at the bottom of the screen).
+  `BRIGHT_STARS.licence` and is shown at the bottom of the screen);
+- keep the terrain attribution visible (Copernicus, ESA WorldCover, © OpenStreetMap contributors; the
+  texts come from the tileset's manifest and are shown at the bottom of the screen);
+- the tiles in `features/` are offered under the Open Database License 1.0: ship them as plain files with
+  their `LICENSE.txt`.

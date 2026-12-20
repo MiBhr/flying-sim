@@ -13,13 +13,9 @@ import * as fokkerD7 from './aircraft/fokker_d7/renderer.js';
 import * as fokker from './aircraft/fokker_ev_stec/renderer.js';
 import * as pzlLos from './aircraft/pzl_los/renderer.js';
 import type { AircraftId } from './aircraft-select.js';
-import { AIRFIELDS } from './airfields.js';
 import type { CockpitPoints } from './cockpit-camera.js';
 import { DEBRIS_KIND } from './flight/damage/debris.js';
 import type { Part } from './flight/damage/parts.js';
-import { createRunwayRenderer } from './runway-renderer.js';
-import { runwayKind } from './scene.js';
-import { SceneryRenderer } from './scenery-renderer.js';
 
 export interface RendererHooks {
   /** The craft model's follow camera point (m, model frame), once the model is loaded. */
@@ -93,8 +89,6 @@ export function createRenderers(
     ...(hooks.parts === undefined
       ? {}
       : { [DEBRIS_KIND]: createDebrisRenderer(module.assetId, hooks.parts) }),
-    ...Object.fromEntries(AIRFIELDS.map((a) => [runwayKind(a.id), createRunwayRenderer(a)])),
-    scenery: SceneryRenderer,
     craft: craftOverlay === undefined ? model : withOverlay(model, craftOverlay),
   };
 }
