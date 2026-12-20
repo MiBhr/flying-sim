@@ -1,71 +1,298 @@
-// Draws the scenery (src/scenery.ts): the buildings of every airfield as one mesh, the trees instanced, one mesh per
-// 2 km tile and kind so tiles off screen (and outside the Sun's shadow box) are culled. All cast and
-// receive the Sun's shadow. Drawn after the grass strip decal (render order 0).
+// Draws the scenery (src/scenery.ts): the buildings of every airfield as one mesh, and the trees
+// at two levels of detail (src/tree-lod.ts): far ones instanced in one mesh per 2 km tile and kind
+// (so tiles off screen, and outside the Sun's shadow box, are culled), near ones in full
+// (src/tree-models.ts: limbs and textured leaf cards), one mesh per archetype and part, refilled as
+// the camera moves. All cast and receive the Sun's shadow. Drawn after the grass strip decal
+// (render order 0).
 
+import { useFrame } from '@react-three/fiber';
 import type { RendererProps } from '@usf/render';
 import { type ReactNode, useEffect, useMemo } from 'react';
-import { Color, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import {
+  type BufferGeometry,
+  type Camera,
+  ClampToEdgeWrapping,
+  DataTexture,
+  DoubleSide,
+  Group,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  type Material,
+  Matrix4,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  RGBADepthPacking,
+  RGBAFormat,
+  SRGBColorSpace,
+  Vector3,
+} from 'three';
 import { AIRFIELDS } from './airfields.js';
-import { mapTrees, type TreeKind, treeTiles } from './scenery.js';
+import { mapTrees, type Tree, type TreeKind, treeTiles } from './scenery.js';
 import { buildingsGeometry, unitTreeGeometry } from './scenery-geometry.js';
+import { NEAR_M, REFILL_M, TreeGrid, treeLodUniforms, withTreeLod } from './tree-lod.js';
+import { leafTexture, TREE_VARIANTS, treeModel, treeVariant } from './tree-models.js';
 
 const TILE_M = 2000;
+const KINDS: readonly TreeKind[] = ['broadleaf', 'conifer'];
+/** Leaf texels below this alpha are cut out. */
+const LEAF_ALPHA_TEST = 0.45;
 
-function treeMeshes(material: MeshStandardMaterial): InstancedMesh[] {
-  const trees = mapTrees();
-  const geometries: Record<TreeKind, ReturnType<typeof unitTreeGeometry>> = {
-    broadleaf: unitTreeGeometry('broadleaf'),
-    conifer: unitTreeGeometry('conifer'),
-  };
-  const meshes: InstancedMesh[] = [];
-  const m = new Matrix4();
-  const q = new Quaternion();
-  const up = new Vector3(0, 1, 0);
-  const c = new Color();
-  for (const tile of treeTiles(trees, TILE_M)) {
-    for (const kind of ['broadleaf', 'conifer'] as const) {
-      const ofKind = tile.filter((t) => t.kind === kind);
-      if (ofKind.length === 0) {
-        continue;
-      }
-      const mesh = new InstancedMesh(geometries[kind], material, ofKind.length);
-      ofKind.forEach((t, i) => {
-        q.setFromAxisAngle(up, t.yawRad);
-        m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.crownM, t.heightM, t.crownM));
-        mesh.setMatrixAt(i, m);
-        const s = 0.8 + 0.35 * t.shade;
-        mesh.setColorAt(i, c.setRGB(s * 0.97, s, s * 0.92));
+/** A tree's instance colour: its own shade of the kind's colours. */
+function shadeOf(t: Tree): [number, number, number] {
+  const s = 0.8 + 0.35 * t.shade;
+  return [s * 0.97, s, s * 0.92];
+}
+
+function leafMap(kind: TreeKind): DataTexture {
+  const image = leafTexture(kind);
+  const t = new DataTexture(image.data, image.size, image.size, RGBAFormat);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = ClampToEdgeWrapping;
+  t.wrapT = ClampToEdgeWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** One archetype's near meshes: bark and leaves, sharing their instance matrices. */
+interface NearArchetype {
+  readonly bark: BufferGeometry;
+  readonly leaves: BufferGeometry;
+  readonly kind: TreeKind;
+  meshes: { bark: InstancedMesh; leaves: InstancedMesh } | undefined;
+  capacity: number;
+}
+
+interface TreeMaterials {
+  readonly far: MeshStandardMaterial;
+  readonly farDepth: MeshDepthMaterial;
+  readonly bark: MeshStandardMaterial;
+  readonly barkDepth: MeshDepthMaterial;
+  readonly leaves: Record<TreeKind, MeshStandardMaterial>;
+  readonly leavesDepth: Record<TreeKind, MeshDepthMaterial>;
+}
+
+/** The trees of the map, both levels of detail, under one group. */
+class TreeView {
+  readonly group = new Group();
+  private readonly uniforms = treeLodUniforms();
+  private readonly materials: TreeMaterials;
+  private readonly farGeometries: BufferGeometry[] = [];
+  private readonly archetypes: NearArchetype[] = [];
+  /** Per tree: its instance matrix (16), colour (3) and archetype. */
+  private readonly matrices: Float32Array;
+  private readonly colours: Float32Array;
+  private readonly archetypeOf: Uint8Array;
+  private readonly grid: TreeGrid;
+  private filledAt: Vector3 | undefined;
+
+  constructor(trees: readonly Tree[]) {
+    const u = this.uniforms;
+    const depth = (map?: DataTexture): MeshDepthMaterial =>
+      new MeshDepthMaterial({
+        depthPacking: RGBADepthPacking,
+        ...(map === undefined ? {} : { map, alphaTest: LEAF_ALPHA_TEST, side: DoubleSide }),
       });
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      meshes.push(mesh);
+    const maps: Record<TreeKind, DataTexture> = {
+      broadleaf: leafMap('broadleaf'),
+      conifer: leafMap('conifer'),
+    };
+    const leaves = (kind: TreeKind): MeshStandardMaterial =>
+      withTreeLod(
+        new MeshStandardMaterial({
+          map: maps[kind],
+          vertexColors: true,
+          alphaTest: LEAF_ALPHA_TEST,
+          side: DoubleSide,
+          roughness: 0.9,
+        }),
+        u,
+        'near',
+        true,
+      );
+    this.materials = {
+      far: withTreeLod(new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), u, 'far'),
+      farDepth: withTreeLod(depth(), u, 'far'),
+      bark: withTreeLod(new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), u, 'near'),
+      barkDepth: withTreeLod(depth(), u, 'near'),
+      leaves: { broadleaf: leaves('broadleaf'), conifer: leaves('conifer') },
+      leavesDepth: {
+        broadleaf: withTreeLod(depth(maps.broadleaf), u, 'near'),
+        conifer: withTreeLod(depth(maps.conifer), u, 'near'),
+      },
+    };
+
+    const firstOf: Record<TreeKind, number> = { broadleaf: 0, conifer: TREE_VARIANTS.broadleaf };
+    for (const kind of KINDS) {
+      for (let v = 0; v < TREE_VARIANTS[kind]; v++) {
+        const model = treeModel(kind, v);
+        this.archetypes.push({ ...model, kind, meshes: undefined, capacity: 0 });
+      }
+    }
+
+    this.matrices = new Float32Array(trees.length * 16);
+    this.colours = new Float32Array(trees.length * 3);
+    this.archetypeOf = new Uint8Array(trees.length);
+    const m = new Matrix4();
+    const q = new Quaternion();
+    const up = new Vector3(0, 1, 0);
+    trees.forEach((t, i) => {
+      q.setFromAxisAngle(up, t.yawRad);
+      m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.crownM, t.heightM, t.crownM));
+      m.toArray(this.matrices, i * 16);
+      this.colours.set(shadeOf(t), i * 3);
+      this.archetypeOf[i] = firstOf[t.kind] + treeVariant(t);
+    });
+    this.grid = new TreeGrid(trees);
+
+    // the far level: every tree, one mesh per tile and kind
+    const far: Record<TreeKind, BufferGeometry> = {
+      broadleaf: unitTreeGeometry('broadleaf'),
+      conifer: unitTreeGeometry('conifer'),
+    };
+    this.farGeometries.push(far.broadleaf, far.conifer);
+    const index = new Map(trees.map((t, i) => [t, i]));
+    for (const tile of treeTiles([...trees], TILE_M)) {
+      for (const kind of KINDS) {
+        const ofKind = tile.filter((t) => t.kind === kind);
+        if (ofKind.length === 0) {
+          continue;
+        }
+        const mesh = new InstancedMesh(far[kind], this.materials.far, ofKind.length);
+        mesh.customDepthMaterial = this.materials.farDepth;
+        const colour = new InstancedBufferAttribute(new Float32Array(ofKind.length * 3), 3);
+        mesh.instanceColor = colour;
+        ofKind.forEach((t, k) => {
+          const i = index.get(t) ?? 0;
+          mesh.instanceMatrix.array.set(this.matrices.subarray(i * 16, i * 16 + 16), k * 16);
+          colour.array.set(this.colours.subarray(i * 3, i * 3 + 3), k * 3);
+        });
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        this.group.add(mesh);
+      }
     }
   }
-  return meshes;
+
+  /** Follows the camera: the split's viewer position, and the near trees when it has moved. */
+  update(camera: Camera): void {
+    const eye = this.uniforms.uTreeViewer.value;
+    camera.getWorldPosition(eye);
+    const at = this.filledAt;
+    if (at !== undefined && (eye.x - at.x) ** 2 + (eye.z - at.z) ** 2 < REFILL_M * REFILL_M) {
+      return;
+    }
+    this.filledAt = eye.clone();
+    this.refill(eye.x, eye.z);
+  }
+
+  private refill(x: number, z: number): void {
+    const byArchetype: number[][] = this.archetypes.map(() => []);
+    for (const i of this.grid.near(x, z, NEAR_M + REFILL_M)) {
+      byArchetype[this.archetypeOf[i] ?? 0]?.push(i);
+    }
+    this.archetypes.forEach((a, k) => {
+      const ids = byArchetype[k] ?? [];
+      const meshes = this.meshesFor(a, ids.length);
+      const matrix = meshes.leaves.instanceMatrix;
+      const colour = meshes.leaves.instanceColor;
+      ids.forEach((i, n) => {
+        matrix.array.set(this.matrices.subarray(i * 16, i * 16 + 16), n * 16);
+        colour?.array.set(this.colours.subarray(i * 3, i * 3 + 3), n * 3);
+      });
+      meshes.leaves.count = ids.length;
+      meshes.bark.count = ids.length;
+      matrix.needsUpdate = true;
+      if (colour !== null) {
+        colour.needsUpdate = true;
+      }
+    });
+  }
+
+  /** The archetype's near meshes, (re)made to hold at least `count` trees. */
+  private meshesFor(
+    a: NearArchetype,
+    count: number,
+  ): { bark: InstancedMesh; leaves: InstancedMesh } {
+    if (a.meshes !== undefined && count <= a.capacity) {
+      return a.meshes;
+    }
+    if (a.meshes !== undefined) {
+      this.group.remove(a.meshes.bark, a.meshes.leaves);
+      a.meshes.bark.dispose();
+      a.meshes.leaves.dispose();
+    }
+    a.capacity = Math.max(64, 2 ** Math.ceil(Math.log2(count * 1.25 + 1)));
+    const leaves = new InstancedMesh(a.leaves, this.materials.leaves[a.kind], a.capacity);
+    leaves.instanceColor = new InstancedBufferAttribute(new Float32Array(a.capacity * 3), 3);
+    leaves.customDepthMaterial = this.materials.leavesDepth[a.kind];
+    const bark = new InstancedMesh(a.bark, this.materials.bark, a.capacity);
+    bark.instanceMatrix = leaves.instanceMatrix;
+    bark.customDepthMaterial = this.materials.barkDepth;
+    for (const mesh of [bark, leaves]) {
+      mesh.count = 0;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      // the near trees are round the camera; their instances are not culled one by one
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+    }
+    a.meshes = { bark, leaves };
+    return a.meshes;
+  }
+
+  dispose(): void {
+    for (const child of this.group.children) {
+      if (child instanceof InstancedMesh) {
+        child.dispose();
+      }
+    }
+    for (const g of [
+      ...this.farGeometries,
+      ...this.archetypes.flatMap((a) => [a.bark, a.leaves]),
+    ]) {
+      g.dispose();
+    }
+    const { leaves, leavesDepth, ...rest } = this.materials;
+    const all: Material[] = [
+      ...Object.values(rest),
+      ...Object.values(leaves),
+      ...Object.values(leavesDepth),
+    ];
+    for (const m of all) {
+      if (m instanceof MeshStandardMaterial) {
+        m.map?.dispose();
+      }
+      m.dispose();
+    }
+  }
 }
 
 export function SceneryRenderer(_props: RendererProps): ReactNode {
   const scenery = useMemo(() => {
     const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    return { material, buildings: buildingsGeometry(AIRFIELDS), trees: treeMeshes(material) };
+    return { material, buildings: buildingsGeometry(AIRFIELDS), trees: new TreeView(mapTrees()) };
   }, []);
   useEffect(
     () => () => {
       scenery.buildings.dispose();
-      for (const t of scenery.trees) {
-        t.dispose();
-      }
+      scenery.trees.dispose();
       scenery.material.dispose();
     },
     [scenery],
   );
+  useFrame(({ camera }) => scenery.trees.update(camera));
   return (
     <group>
       <mesh geometry={scenery.buildings} material={scenery.material} castShadow receiveShadow />
-      {scenery.trees.map((t) => (
-        <primitive key={t.uuid} object={t} />
-      ))}
+      <primitive object={scenery.trees.group} />
     </group>
   );
 }
