@@ -5,8 +5,9 @@
 import { type Object3D, Quaternion, Vector3 } from 'three';
 import type { FsimPhysics } from '../flight/fsim.js';
 import type { FlightOutputs } from '../flight/state.js';
+import type { PropDisc } from './prop-disc.js';
 
-/** Above this the blades are drawn as the translucent disc, rpm. */
+/** Without a blur drawing (`PropDisc`), above this the blades are drawn as the disc, rpm. */
 export const DISC_RPM = 300;
 
 const X = new Vector3(1, 0, 0);
@@ -36,12 +37,18 @@ export function animateAircraft(
   nodes: Readonly<Record<string, Object3D>>,
   outputs: FlightOutputs,
   fsim: FsimPhysics,
+  props: readonly (PropDisc | undefined)[] = [],
 ): void {
   for (const c of fsim.controls) {
     rotate(nodes[c.node], X, outputs.deflectionsRad[c.node] ?? 0);
   }
   fsim.engines.forEach((e, i) => {
     rotate(nodes[e.node], Z, e.spinSign * (outputs.shaftAngleRad[i] ?? 0));
+    const prop = props[i];
+    if (prop !== undefined) {
+      prop.update(outputs.rpm[i] ?? 0);
+      return;
+    }
     if (e.disc === undefined) {
       return;
     }
