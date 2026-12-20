@@ -68,8 +68,10 @@ In an existing clone without the submodule: `git submodule update --init`.
 ## Map
 
 The home field is Jelenia Góra (EPJG, 341 m above sea level), drawn with USF terrain
-(`@usf/render/terrain`, `src/terrain.ts`). The relief round it is synthetic for now (seeded, about
-250…380 m within 15 km; no Karkonosze yet) until real elevation data is wired in. Both airfields
+(`@usf/render/terrain`, `src/terrain.ts`). The ground over 15–17° E, 50–52° N is real: heights from
+Copernicus GLO-30, land cover from ESA WorldCover 2021 (woods, fields, towns and water at about 10 m).
+There are no roads, mapped buildings or real tree positions yet, and the world ends as a flat sea
+level at the region's edge, 55 km west of the field. Both airfields
 are flattened into the world plane y = 0; trees stand on the ground under them, and the flight
 model, the cameras and the air's density (height above sea level) use the terrain. The Fokker
 D.VII starts on its wheels at the threshold of runway 29R, lined up for take-off; `?start=air`
@@ -80,7 +82,7 @@ airfields:
   to 289°, its centre at the aerodrome reference point. The buildings (hangars, control hut,
   workshop, barracks, a farm across the strip) are not surveyed: they keep the old test field's
   layout, south of the strip. The parallel 620 m runway 11R/29L is not drawn yet.
-- **Farm strip**: 10 km from home on a bearing of 143° (south-east), 600 m × 40 m, take-off to
+- **Farm strip**: 8.6 km from home to the west-south-west, in the valley, 600 m × 40 m, take-off to
   070° or 250°, mown across the strip, with a barn, a farmhouse, an aircraft shed and a windsock
   (hanging limp: the air is calm).
 
@@ -88,6 +90,24 @@ The map in the bottom right corner is a north-up topographic overview centred on
 woods, hedgerows and single trees, the strips and buildings, a 1 km grid, the heading, a scale
 bar and, at its edge, an arrow with the distance to an airfield out of view. Click it to change
 the scale (3 km, 8 km, 20 km across).
+
+### Terrain tiles
+
+The tiles (97 MB) are not in git. Without them the page flies over synthetic relief and says so at the
+bottom. To make them, from this folder, with the USF repository checked out beside it (the generator is
+not in the pinned USF release yet):
+
+```bash
+node ../usf/packages/terrain/scripts/terrain-data.mjs sources tools/terrain/jelenia-gora.json
+```
+
+lists the six source files; put them in `../terrain-data/raw`, then (about 80 s):
+
+```bash
+node ../usf/packages/terrain/scripts/terrain-data.mjs generate tools/terrain/jelenia-gora.json
+```
+
+### Trees
 
 Trees over 20 km × 20 km round both: hedgerows, copses and single trees. None stands in an
 airfield's clear zone (±75 m home, ±55 m farm, and 60 m past each end) or reaches its 1:20

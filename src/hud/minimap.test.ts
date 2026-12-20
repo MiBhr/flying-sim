@@ -57,7 +57,7 @@ describe('minimap', () => {
     expect(headingDeg(q)).toBeCloseTo(120, 9);
   });
 
-  it('bearing: clockwise from north; home to the farm strip is south-east', () => {
+  it('bearing: clockwise from north; home to the farm strip is west-south-west', () => {
     expect(bearingDeg({ x: 0, z: 0 }, { x: 0, z: -10 })).toBeCloseTo(0, 9);
     expect(bearingDeg({ x: 0, z: 0 }, { x: 10, z: 0 })).toBeCloseTo(90, 9);
     expect(bearingDeg({ x: 0, z: 0 }, { x: 0, z: 10 })).toBeCloseTo(180, 9);
@@ -66,8 +66,8 @@ describe('minimap', () => {
       { x: HOME_AIRFIELD.originX, z: HOME_AIRFIELD.originZ },
       { x: FARM_AIRFIELD.originX, z: FARM_AIRFIELD.originZ },
     );
-    expect(b).toBeGreaterThan(90);
-    expect(b).toBeLessThan(180);
+    expect(b).toBeGreaterThan(247);
+    expect(b).toBeLessThan(259);
   });
 
   it('airfield features: the strip’s corners at its size, every building but the windsock', () => {

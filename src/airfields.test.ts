@@ -47,6 +47,10 @@ describe('airfields', () => {
     expect(d).toBeLessThan(15000);
   });
 
+  it('the farm strip lies in the valley west of home, where the real ground is near y = 0', () => {
+    expect([FARM_AIRFIELD.originX, FARM_AIRFIELD.originZ]).toEqual([-8250, 2500]);
+  });
+
   it('the farm strip looks different: other heading, size, mowing and markings', () => {
     const home = HOME_AIRFIELD;
     const farm = FARM_AIRFIELD;

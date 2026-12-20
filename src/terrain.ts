@@ -1,6 +1,6 @@
 // The world's terrain (USF stage 10b, @usf/terrain): the world is a local tangent plane at the home
-// field, Jelenia Góra (EPJG), and the ground round it comes from a seeded synthetic tileset until
-// real elevation data is wired in. Each airfield is flattened by an overlay into the world plane
+// field, Jelenia Góra (EPJG), and the ground round it comes from a tileset (src/terrain-source.ts:
+// real heights and land cover, or a synthetic stand-in). Each airfield is flattened by an overlay into the world plane
 // y = GROUND_LEVEL – the plane's slope makes up for the Earth's curvature away from the origin – so
 // the strips, buildings and their obstacles keep standing on GROUND_LEVEL. Everything else asks the
 // terrain for its ground (the flight model, the trees, the cameras).
@@ -14,7 +14,6 @@ import {
   type WorldFrame,
 } from '@usf/geo';
 import {
-  createSyntheticTileset,
   createTerrain,
   LAND_COVER,
   type OverlaySet,
@@ -24,6 +23,7 @@ import {
 import { AIRFIELDS, type Airfield, HOME_AIRFIELD, toWorld } from './airfields.js';
 import { buildingFootprint, type GroundRect } from './buildings.js';
 import type { GroundFn } from './flight/ground.js';
+import { syntheticSource, type TerrainSource } from './terrain-source.js';
 
 /**
  * Jelenia Góra (EPJG) aerodrome reference point, 341 m above sea level (OurAirports and
@@ -52,11 +52,6 @@ export const FIELD_LOCATION: GeoLocation = (() => {
 /** World axes: +X east, +Y up, −Z north at the home field (USF local tangent plane). */
 export const WORLD_FRAME: WorldFrame = { kind: 'local-tangent-plane', origin: FIELD_LOCATION };
 
-/**
- * Synthetic relief, seed 8: about 250…380 m above sea level within 15 km of the field, no sea
- * (ground near the field ≈ 330 m, close to the real EPJG elevation).
- */
-const TERRAIN_SEED = 8;
 /** Kept round every airfield's buildings, strip and aprons, flat, m. */
 const FLAT_MARGIN_M = 60;
 /** Width of the blend from an airfield's plane into the relief round it (outside the flat box), m. */
@@ -169,19 +164,13 @@ export function airfieldOverlays(airfields: readonly Airfield[]): OverlaySet {
   );
 }
 
-/** The terrain of the world frame: synthetic relief over 48–54° N, 12–20° E, the airfields flat. */
-export function createWorldTerrain(): Terrain {
-  const set = createSyntheticTileset({
-    seed: TERRAIN_SEED,
-    bounds: { westDeg: 12, southDeg: 48, eastDeg: 20, northDeg: 54 },
-    maxLevel: 11,
-    simulationLevel: 11,
-  });
+/** The terrain of the world frame from `source`, the airfields flat. */
+export function createWorldTerrain(source: TerrainSource = syntheticSource()): Terrain {
   return createTerrain({
     frame: WORLD_FRAME,
-    tileset: set.manifest,
-    baseUrl: set.baseUrl,
-    fetchTile: set.fetchTile,
+    tileset: source.tileset,
+    baseUrl: source.baseUrl,
+    fetchTile: source.fetchTile,
     composition: { overlays: [airfieldOverlays(AIRFIELDS)] },
   });
 }

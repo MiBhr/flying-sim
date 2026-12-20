@@ -69,6 +69,7 @@ import {
   WORLD_FRAME,
   waitForGuard,
 } from './terrain.js';
+import { chooseTerrainSource } from './terrain-source.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
@@ -84,7 +85,8 @@ const CLOUD_SETTINGS = {
 
 // The world's terrain round the home field, Jelenia Góra (src/terrain.ts). The scenery guard keeps
 // the ground under every tree resident; the step gate below adds the aircraft's and waits for it.
-const terrain = createWorldTerrain();
+const terrainSource = await chooseTerrainSource(document.baseURI);
+const terrain = createWorldTerrain(terrainSource);
 const SCENERY_GUARD: TerrainAnchor = {
   position: { x: 0, y: 0, z: 0 },
   guardRadiusM: TREES.extentM * Math.SQRT2 + 1000,
@@ -389,7 +391,15 @@ createRoot(container).render(
         <TelemetryPanel craft={scene.craft} gravity={GRAVITY} parts={airframe.parts?.parts} />
       )}
       <MinimapPanel craft={scene.craft} />
-      <p className="credits">{BRIGHT_STARS.licence}</p>
+      <div className="credits">
+        {BRIGHT_STARS.licence}
+        <details>
+          <summary>{terrainSource.summary}</summary>
+          {terrainSource.credits.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+        </details>
+      </div>
     </UsfProvider>
   </StrictMode>,
 );

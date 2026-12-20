@@ -8,7 +8,8 @@
 //   289°; the ground start at the world origin, 60 m past the threshold. Its buildings are not
 //   surveyed: they stand where the old test field had them, now south of the strip. The parallel
 //   620 m runway 11R/29L is not drawn yet.
-// - Farm strip: a farmer's field about 10 km to the south-east, a shorter and narrower strip
+// - Farm strip: a farmer's field in the valley 8.6 km to the west-south-west, where the
+//   real ground lies within a few metres of y = 0; a shorter and narrower strip
 //   mown in cross bands, take-off to 070°, with a barn, a shed and a windsock instead of hangars.
 
 import { type Building, buildingAt, type GroundRect } from './buildings.js';
@@ -69,8 +70,8 @@ export const HOME_AIRFIELD: Airfield = {
  */
 export const FARM_AIRFIELD: Airfield = {
   id: 'farm',
-  originX: 6000,
-  originZ: 8000,
+  originX: -8250,
+  originZ: 2500,
   headingDeg: 70,
   runway: { lengthM: 600, widthM: 40, nearEndZ: 300 },
   look: {

@@ -39,3 +39,6 @@ __pycache__/
 # Aircraft reference photos and drawings: third-party material used locally while modelling,
 # not ours to publish
 tools/aircraft/*/reference/
+
+# Generated terrain tiles (tools/terrain, see README): about 90 MB, rebuilt from public data
+public/terrain/
