@@ -34,6 +34,20 @@ const LAND: Readonly<Record<number, readonly [number, number, number]>> = {
 };
 const OPEN_GROUND = [50, 61, 43] as const;
 
+/** Land cover class → opaque RGBA as one 32-bit word (the machine's byte order), for every byte. */
+const LAND_WORD: Uint32Array = (() => {
+  const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+  const words = new Uint32Array(256);
+  for (let c = 0; c < 256; c++) {
+    const [r, g, b] = LAND[c] ?? OPEN_GROUND;
+    words[c] =
+      (littleEndian
+        ? (255 << 24) | (b << 16) | (g << 8) | r
+        : (r << 24) | (g << 16) | (b << 8) | 255) >>> 0;
+  }
+  return words;
+})();
+
 interface Stroke {
   readonly layer: FeatureLayerId;
   readonly colour: string;
@@ -240,10 +254,11 @@ function drawTile(terrain: MapTerrain, key: TileKey): MapTile | undefined {
     const landCtx = land.getContext('2d');
     const pixels = landCtx?.createImageData(cells, cells);
     if (landCtx && pixels) {
+      const words = new Uint32Array(pixels.data.buffer);
       for (let j = 0; j < cells; j++) {
+        const row = (top + j) * ground.landCoverColumns + left;
         for (let i = 0; i < cells; i++) {
-          const c = ground.landCover[(top + j) * ground.landCoverColumns + left + i] ?? 0;
-          pixels.data.set([...(LAND[c] ?? OPEN_GROUND), 255], 4 * (j * cells + i));
+          words[j * cells + i] = LAND_WORD[ground.landCover[row + i] ?? 0] as number;
         }
       }
       landCtx.putImageData(pixels, 0, 0);

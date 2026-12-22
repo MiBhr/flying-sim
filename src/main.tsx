@@ -67,12 +67,15 @@ import {
   WORLD_FRAME,
   waitForGuard,
 } from './terrain.js';
+import { TerrainCover, TerrainReadyProbe } from './terrain-loading.js';
 import { chooseTerrainSource } from './terrain-source.js';
 import { TreeLayer } from './tree-renderer.js';
 import { MapTrees } from './trees.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
+// Profiling switches (?off=clouds,shadows,terrain,trees,minimap): leave a part of the scene out to see what it costs.
+const OFF = new Set((new URLSearchParams(window.location.search).get('off') ?? '').split(','));
 const ASSETS = assetsFor(aircraft);
 
 /** Look of the volumetric clouds; the other settings keep USF's defaults. */
@@ -373,20 +376,26 @@ createRoot(container).render(
         assets={ASSETS}
         frame={WORLD_FRAME}
         depthBuffer="logarithmic"
-        shadows
+        shadows={!OFF.has('shadows')}
       >
         <CameraLens fov={CAMERA_FOV} far={CAMERA_FAR} />
         {/* the terrain before the sky (USF ADR 0018 §7.7); the lens keeps the far plane */}
-        <TerrainLayer terrain={terrain} features={{}} />
-        <TreeLayer trees={trees} />
+        {!OFF.has('terrain') && (
+          <>
+            <TerrainLayer terrain={terrain} features={{}} maxChunkBuildsPerFrame={16} />
+            <TerrainReadyProbe level={terrain.tileset.simulationLevel + 2} />
+          </>
+        )}
+        {!OFF.has('trees') && <TreeLayer trees={trees} />}
         <SkyDome />
         {/* the Sun's shadow box follows the aircraft (USF ADR 0017) */}
-        <SunLight shadow={{ focus: scene.craft }} />
+        <SunLight shadow={OFF.has('shadows') ? false : { focus: scene.craft }} />
         <Moon />
         <StarField catalog={BRIGHT_STARS} />
-        <VolumetricCloudsProto settings={CLOUD_SETTINGS} />
+        {!OFF.has('clouds') && <VolumetricCloudsProto settings={CLOUD_SETTINGS} />}
         <Fog />
       </SimulationView>
+      <TerrainCover />
       <AircraftPicker current={aircraft} />
       <StatusLine craft={scene.craft} />
       {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}
@@ -394,7 +403,7 @@ createRoot(container).render(
       {airframe === undefined ? null : (
         <TelemetryPanel craft={scene.craft} gravity={GRAVITY} parts={airframe.parts?.parts} />
       )}
-      <MinimapPanel craft={scene.craft} terrain={terrain} />
+      {!OFF.has('minimap') && <MinimapPanel craft={scene.craft} terrain={terrain} />}
       <div className="credits">
         {BRIGHT_STARS.licence}
         <details>
