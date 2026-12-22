@@ -2,8 +2,10 @@
 // the force of the strip from its local airflow. Pure functions, body frame.
 
 import { VEC3_ZERO, type Vec3 } from '@usf/core';
+import type { CompressibilityData } from '../aircraft-data.js';
 import type { Strip } from '../airframe.js';
 import { vec3Dot } from '../math.js';
+import { clMaxShare, flapEffect, liftSlopeRatio, oswaldAt } from './compressibility.js';
 
 export interface SectionParams {
   readonly liftSlope: number;
@@ -104,7 +106,8 @@ export function largeDeflectionFactor(deltaRad: number): number {
 /**
  * Force on `strip` (body frame, at `strip.point`) moving with `vLocal` (its velocity relative to
  * the air, body frame, rotation and induced flows included). `deflections` maps control nodes to
- * radians (positive = more lift along the strip normal); `slatOpen` in [0, 1].
+ * radians (positive = more lift along the strip normal); `slatOpen` in [0, 1]. `flow`: the Mach
+ * number of the aircraft, for one with compressibility data.
  */
 export function stripForce(
   strip: Strip,
@@ -112,6 +115,7 @@ export function stripForce(
   rho: number,
   deflections: ReadonlyMap<string, number>,
   slatOpen: number,
+  flow?: { readonly mach: number; readonly data: CompressibilityData },
 ): Vec3 {
   // airflow in the strip plane: the spanwise component makes no lift (simple sweep theory)
   const span = vec3Dot(vLocal, strip.spanDir);
@@ -133,19 +137,44 @@ export function stripForce(
   for (const c of strip.controls) {
     const delta = deflections.get(c.control) ?? 0;
     if (delta !== 0) {
-      alpha0 -= c.tau * largeDeflectionFactor(delta) * delta * c.fraction;
+      if (c.kind === 'leading_edge_flap') {
+        // keeps the flow attached to a higher angle; aligned with it, so no plate drag (assumed)
+        clMax += c.clMaxPerRad * Math.max(0, delta) * c.fraction;
+        continue;
+      }
+      const tau = flow === undefined ? c.tau : flapEffect(flow.mach, c.tau, c.chordRatio);
+      // an all-moving surface has no hinge line for the flow to separate from
+      const large = c.chordRatio >= 1 ? 1 : largeDeflectionFactor(delta);
+      alpha0 -= tau * large * delta * c.fraction;
       clMax += c.clMaxPerRad * Math.abs(delta) * c.fraction;
+      if (c.chordRatio >= 1) {
+        continue;
+      }
       // deflected surface acts partly as a flat plate (assumed: 1.2·cf·sin²δ)
       cdExtra += 1.2 * c.chordRatio * Math.sin(delta) ** 2 * c.fraction;
     }
   }
+  if (flow !== undefined) {
+    clMax *= clMaxShare(flow.mach, flow.data);
+  }
   const { cl, cd } = sectionCoefficients(alpha, {
-    liftSlope: strip.liftSlope,
+    liftSlope:
+      flow === undefined
+        ? strip.liftSlope
+        : strip.liftSlope * liftSlopeRatio(flow.mach, strip.aspectRatio, strip.tanSweepHalf),
     alpha0Rad: alpha0,
     clMax,
     cd0: strip.airfoil.cd0,
     stallWidthRad: strip.airfoil.stallWidthRad,
-    oswald: strip.oswald,
+    oswald:
+      flow === undefined
+        ? strip.oswald
+        : oswaldAt(
+            flow.mach,
+            strip.oswald,
+            strip.aspectRatio,
+            Math.cos((flow.data.sweepLeDeg * Math.PI) / 180),
+          ),
     aspectRatio: strip.aspectRatio,
   });
   const qa = 0.5 * rho * speed2 * strip.areaM2;

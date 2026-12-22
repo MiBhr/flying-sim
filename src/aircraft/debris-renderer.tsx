@@ -1,7 +1,7 @@
 // Renderer of a piece of debris (damage model spec §7): the part's nodes of the aircraft model,
 // placed so that the part's centre of mass sits at the entity's origin.
 
-import { type RendererComponent, type RendererProps, setShadowFlags, useModel } from '@usf/render';
+import { type RendererComponent, type RendererProps, useModel } from '@usf/render';
 import { useWorld } from '@usf/ui';
 import { type ReactNode, useMemo } from 'react';
 import { Debris } from '../flight/damage/debris.js';
@@ -9,6 +9,7 @@ import { PART_NODE_GROUPS } from '../flight/damage/part-meshes.js';
 import type { Part } from '../flight/damage/parts.js';
 import { parsePhysicsFsim } from '../flight/fsim.js';
 import { partNodes } from './part-nodes.js';
+import { setCraftShadows } from './shadows.js';
 
 /** The debris renderer of one aircraft model (`assetId`), whose parts are `parts`. */
 export function createDebrisRenderer(assetId: string, parts: readonly Part[]): RendererComponent {
@@ -45,7 +46,7 @@ export function createDebrisRenderer(assetId: string, parts: readonly Part[]): R
           disc.visible = false;
         }
       }
-      setShadowFlags(model.scene, { cast: true });
+      setCraftShadows(model.scene);
       return parts.find((p) => p.id === partId)?.cg ?? { x: 0, y: 0, z: 0 };
     }, [model, partId]);
     return (

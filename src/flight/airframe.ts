@@ -38,6 +38,8 @@ export interface StripControl {
 
 export interface Strip {
   readonly surface: string;
+  /** A strip on the body beside this surface: it goes with the surface (build.ts). */
+  readonly carriedFrom?: string;
   readonly kind: SurfaceKind;
   /** −1 left, +1 right, 0 centre (a single central fin). */
   readonly side: -1 | 0 | 1;
@@ -55,6 +57,8 @@ export interface Strip {
   readonly liftSlope: number;
   readonly oswald: number;
   readonly aspectRatio: number;
+  /** Tangent of the half-chord sweep (the lift slope at high Mach numbers). */
+  readonly tanSweepHalf: number;
   readonly airfoil: AirfoilParams;
   readonly controls: readonly StripControl[];
   readonly slatted: boolean;
@@ -73,6 +77,23 @@ export interface BodyElement {
   readonly gearTag: boolean;
 }
 
+/** A slender body or strake (elements/slender-body.ts). */
+export interface SlenderBody {
+  readonly name: string;
+  readonly point: Vec3;
+  readonly areaM2: number;
+  readonly kp: number;
+  readonly kv: number;
+  readonly sideways: boolean;
+}
+
+/** An airbrake panel: a plate at its hinge, opened by its control. */
+export interface Airbrake {
+  readonly control: string;
+  readonly point: Vec3;
+  readonly areaM2: number;
+}
+
 export interface EngineElement {
   readonly index: number;
   readonly fsim: FsimEngine;
@@ -84,6 +105,7 @@ export interface EngineElement {
   readonly spinAxis: Vec3;
   /** Its propeller or mount broke off (damage model spec §4): no thrust, the shaft stops. */
   readonly broken?: boolean;
+  /** Of the propeller; 0 for a jet. */
   readonly diameterM: number;
 }
 
@@ -133,6 +155,8 @@ export interface Airframe {
   readonly inertiaBody: Mat3;
   readonly strips: readonly Strip[];
   readonly bodies: readonly BodyElement[];
+  readonly slenderBodies: readonly SlenderBody[];
+  readonly airbrakes: readonly Airbrake[];
   /** The fuselage's section, from the colliders file's `Fuselage` primitive; none without it. */
   readonly fuselage?: FuselageSection;
   readonly engines: readonly EngineElement[];

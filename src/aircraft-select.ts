@@ -7,6 +7,7 @@ export const AIRCRAFT = [
   { id: 'fokker_d7', label: 'Fokker D.VII 22.04' },
   { id: 'bristol_f2b', label: 'Bristol F.2B Fighter' },
   { id: 'pzl_los', label: 'PZL.37B Łoś' },
+  { id: 'fa50', label: 'KAI FA-50GF' },
 ] as const;
 
 export type AircraftId = (typeof AIRCRAFT)[number]['id'];
@@ -14,8 +15,7 @@ export type AircraftId = (typeof AIRCRAFT)[number]['id'];
 export const DEFAULT_AIRCRAFT: AircraftId = 'fokker_d7';
 
 /**
- * Where the aircraft starts: on its wheels at the home field (Jelenia Góra), or with ?start=air
- * in level flight 1000 m above it.
+ * Where the aircraft starts: on its wheels at its field (src/home.ts), or with ?start=air in level flight 1000 m above it.
  */
 export function startFromSearch(search: string): 'air' | 'ground' {
   return new URLSearchParams(search).get('start') === 'air' ? 'air' : 'ground';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AircraftFlightData } from '../aircraft-data.js';
+import { type AircraftFlightData, type PistonEngineData, pistonData } from '../aircraft-data.js';
 import type { Airframe } from '../airframe.js';
 import { loadAirframe } from '../airframes.test-helpers.js';
 import { isa } from '../atmosphere.js';
@@ -41,10 +41,10 @@ function run(
 
 const engineOf = (a: Airframe, i = 0) => createPistonEngine(a, i);
 
-function withEngine(change: Partial<AircraftFlightData['engines'][number]>) {
+function withEngine(change: Partial<PistonEngineData>) {
   return (d: AircraftFlightData): AircraftFlightData => ({
     ...d,
-    engines: d.engines.map((e) => ({ ...e, ...change })),
+    engines: d.engines.map((e) => ({ ...pistonData(e), ...change })),
   });
 }
 
@@ -104,7 +104,8 @@ describe('piston engine running', () => {
     const next = e.update(s, ctx, DT);
     expect(Math.abs((next.shaftRadS - s.shaftRadS) / DT)).toBeLessThan(0.1);
     const thrust = e.outputs?.(s)['thrustN:1'] ?? Number.NaN;
-    const power = D7.data.engines[0]?.powerKw ?? 0;
+    const engine = D7.data.engines[0];
+    const power = engine === undefined ? 0 : pistonData(engine).powerKw;
     const area = (Math.PI * 2.78 ** 2) / 4;
     const ideal = Math.cbrt(2 * 1.225 * area * (power * 1000) ** 2);
     expect(thrust / ideal).toBeGreaterThanOrEqual(0.6);

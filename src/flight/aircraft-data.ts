@@ -38,7 +38,8 @@ export interface ExtraDragData extends Sourced {
 
 export type AltitudeLaw = 'unsupercharged' | { readonly ratedAltitudeM: number };
 
-export interface EngineData extends Sourced {
+export interface PistonEngineData extends Sourced {
+  readonly kind?: 'piston_prop';
   readonly powerKw: number;
   readonly rpmRated: number;
   readonly altitudeLaw: AltitudeLaw;
@@ -63,6 +64,115 @@ export interface EngineData extends Sourced {
         readonly pitchRangeM: readonly [number, number];
         readonly rpmRange: readonly [number, number];
       };
+}
+
+/** Low-bypass turbofan with an afterburner (subsystems/turbofan.ts). */
+export interface TurbofanData extends Sourced {
+  readonly kind: 'turbofan_afterburning';
+  /** Sea-level static thrust without and with the afterburner, N. */
+  readonly dryThrustN: number;
+  readonly maxThrustN: number;
+  /** Throttle ratio: θ0 above which the turbine temperature limits the thrust (Mattingly). */
+  readonly throttleRatio: number;
+  /** Thrust-specific fuel consumption without and with the afterburner, kg/(N·s). */
+  readonly dryTsfc: number;
+  readonly maxTsfc: number;
+  /** Fuel on board at the reference mass, kg. */
+  readonly fuelKg: number;
+  /** Capture area of the intakes, m² (drag of a stopped engine). */
+  readonly captureAreaM2: number;
+  /** Speed of the fan spool at 100 %, rpm, and the polar moment of both spools. */
+  readonly rpmRated: number;
+  readonly rotatingInertiaKgM2: number;
+  /** Idle speed, share of 100 %, and idle thrust, share of the dry thrust. */
+  readonly idleSpeed: number;
+  readonly idleThrust: number;
+  /** Idle to full dry thrust, s. */
+  readonly spoolUpS: number;
+  /** Lever position of full dry thrust (military power), [0, 1]; the afterburner is above it. */
+  readonly militaryLever: number;
+  readonly start: {
+    /** Speed the starter turns the engine to, speed at which it lights, shares of 100 %. */
+    readonly starterSpeed: number;
+    readonly lightSpeed: number;
+    readonly timeoutS: number;
+  };
+}
+
+export type EngineData = PistonEngineData | TurbofanData;
+
+export function isTurbofan(e: EngineData): e is TurbofanData {
+  return e.kind === 'turbofan_afterburning';
+}
+
+/** The piston data of an engine; throws for another kind. */
+export function pistonData(e: EngineData): PistonEngineData {
+  if (isTurbofan(e)) {
+    throw new Error('flight data: a piston engine is needed here');
+  }
+  return e;
+}
+
+/**
+ * Flight at high Mach number (elements/compressibility.ts). Without it the aerodynamics are those
+ * of M = 0.
+ */
+export interface CompressibilityData extends Sourced {
+  /** Drag-divergence Mach number (Raymer: the Boeing definition, ΔCD 0.002). */
+  readonly mDragDivergence: number;
+  /** Largest cross-section less the intakes' capture area, m². */
+  readonly maxAreaM2: number;
+  /** Length less the part of constant section, m. */
+  readonly lengthM: number;
+  /** Wave drag over that of the Sears-Haack body (Raymer's E_WD). */
+  readonly waveDragEfficiency: number;
+  readonly sweepLeDeg: number;
+  /** Share of the maximum lift lost to shocks from Mach 0.95 up. */
+  readonly clMaxLoss: number;
+}
+
+/**
+ * A slender body or strake: normal force q·S·(Kp·sin α·cos α + Kv·sin²α·cos α), potential and
+ * vortex lift after Polhamus (NASA TN D-3767).
+ */
+export interface SlenderBodyData extends Sourced {
+  readonly name: string;
+  readonly point: Vec3;
+  readonly areaM2: number;
+  readonly kp: number;
+  readonly kv: number;
+  /** Also across, in a sideslip (a round body; not a strake). */
+  readonly sideways: boolean;
+}
+
+/** Fly-by-wire flight control system (subsystems/flight-control.ts). */
+export interface FlyByWireData extends Sourced {
+  readonly maxG: number;
+  readonly minG: number;
+  /** Highest load factor the stick asks for with the gear down. */
+  readonly gearDownMaxG: number;
+  readonly alphaMaxDeg: number;
+  readonly alphaMinDeg: number;
+  readonly rollRateDegS: number;
+  readonly sideslipMaxDeg: number;
+  /** Trailing-edge flap (flaperon) droop with the gear handle down, deg. */
+  readonly droopDeg: number;
+  /** Airspeeds (IAS) between which the droop is taken out, km/h. */
+  readonly droopOutKmh: readonly [number, number];
+  /** Section clMax added by full droop, and by the leading-edge flaps fully down. */
+  readonly droopClMax: number;
+  readonly leadingEdgeClMax: number;
+  /** Nose-wheel steering: full travel, and the ground speeds between which it fades, km/h. */
+  readonly steerMaxDeg: number;
+  readonly steerFadeKmh: readonly [number, number];
+  /** Surface rates, deg/s. */
+  readonly ratesDegS: {
+    readonly elevator: number;
+    readonly flaperon: number;
+    readonly rudder: number;
+    readonly leading_edge_flap: number;
+    readonly airbrake: number;
+  };
 }
 
 interface PublishedBase extends Sourced {
@@ -113,7 +223,12 @@ export interface AircraftFlightData {
     readonly stickRateDegS?: number;
     readonly flapRateDegS?: number;
     readonly throttleRatePerS?: number;
+    /** A stick and pedals that springs centre: rates of the keys and of the return, per second. */
+    readonly springCentred?: { readonly keyRatePerS: number; readonly returnRatePerS: number };
   };
+  readonly compressibility?: CompressibilityData;
+  readonly slenderBodies?: readonly SlenderBodyData[];
+  readonly flyByWire?: FlyByWireData;
   readonly gear: Sourced & {
     readonly brakes: boolean;
     readonly tailWheelSteering: boolean;
@@ -216,11 +331,30 @@ export function validateFlightData(data: AircraftFlightData, fsim: FsimPhysics):
   }
   data.engines.forEach((e, i) => {
     requireSource(e, `engines.${i}`);
-    if (e.rotary !== (e.engineInertiaKgM2 !== undefined)) {
+    const jet = fsim.engines[i]?.kind === 'turbofan_afterburning';
+    if (isTurbofan(e) !== jet) {
+      fail(`engines.${i}.kind`, `does not fit the model's ${fsim.engines[i]?.kind}`);
+    }
+    if (!isTurbofan(e) && e.rotary !== (e.engineInertiaKgM2 !== undefined)) {
       fail(`engines.${i}.engineInertiaKgM2`, 'must be given exactly for a rotary engine');
     }
   });
   requireSource(data.gear, 'gear');
+  data.slenderBodies?.forEach((b, i) => {
+    requireSource(b, `slenderBodies.${i}`);
+  });
+  if (data.compressibility !== undefined) {
+    requireSource(data.compressibility, 'compressibility');
+  }
+  if (data.flyByWire !== undefined) {
+    requireSource(data.flyByWire, 'flyByWire');
+  }
+  const computed = fsim.controls.some(
+    (c) => c.kind === 'flaperon' || c.kind === 'leading_edge_flap',
+  );
+  if (computed && data.flyByWire === undefined) {
+    fail('flyByWire', 'must be given when the model has flaperons or leading-edge flaps');
+  }
   if (data.rigging !== undefined) {
     requireSource(data.rigging, 'rigging');
   }

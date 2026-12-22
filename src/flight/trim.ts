@@ -72,7 +72,7 @@ const MAX_MOVE: Readonly<Record<Unknown, number>> = {
   trim: 0.1,
 };
 const BOUNDS: Readonly<Record<Unknown, readonly [number, number]>> = {
-  speedMs: [1, 400],
+  speedMs: [1, 700],
   gammaRad: [-1, 1],
   pitchRad: [-1, 1],
   throttle: [0, 1],
@@ -299,9 +299,12 @@ export function solveLevelFlight(
   },
 ): TrimResult {
   const setup = { altitudeM: o.altitudeM, massKg: o.massKg, ...o.config };
+  // fly-by-wire: the speed is given too, and the elevator (the stick, moved directly) is solved
   const unknowns: [Unknown, Unknown, Unknown] = hasTrimTab(airframe)
     ? ['pitchRad', 'throttle', 'trim']
-    : ['pitchRad', 'speedMs', 'throttle'];
+    : airframe.data.flyByWire !== undefined
+      ? ['pitchRad', 'throttle', 'stickPitch']
+      : ['pitchRad', 'speedMs', 'throttle'];
   return result(airframe, solve(airframe, guess(airframe, o.speedMs), unknowns, setup));
 }
 
@@ -321,8 +324,14 @@ export function solveClimb(
 export function maxLevelSpeed(airframe: Airframe, altitudeM: number, massKg: number): number {
   const gearDown = !airframe.fsim.gear.retractable;
   const setup = { altitudeM, massKg, flapsRad: 0, gearDown };
+  // from the published maximum on a supersonic aircraft, whose drag rises and falls again
+  const published = airframe.data.published.find((p) => p.kind === 'vmax');
+  const from =
+    airframe.data.compressibility !== undefined && published?.kind === 'vmax'
+      ? published.kmh
+      : 1.3 * airframe.data.cruiseKmh;
   const start = {
-    ...guess(airframe, (1.3 * airframe.data.cruiseKmh) / 3.6),
+    ...guess(airframe, from / 3.6),
     throttle: 1,
     pitchRad: 0,
   };
@@ -397,5 +406,10 @@ export function stateFromTrim(
   };
   const gearDown = !airframe.fsim.gear.retractable;
   const e = evaluate(airframe, c, { altitudeM, massKg: airframe.massKg, flapsRad: 0, gearDown });
-  return { kinematics: e.kinematics, state: { ...e.state, status: { mode: 'flying' } } };
+  // fly-by-wire: the elevator angle found is the computer's; the pilot's stick is centred
+  const cockpit =
+    airframe.data.flyByWire === undefined
+      ? e.state.cockpit
+      : { ...e.state.cockpit, stick: { pitch: 0, roll: 0 }, stickHeld: { pitch: 0, roll: 0 } };
+  return { kinematics: e.kinematics, state: { ...e.state, cockpit, status: { mode: 'flying' } } };
 }

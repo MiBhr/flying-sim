@@ -7,9 +7,29 @@ import type { Vec3 } from '@usf/core';
 import type { InertiaProducts } from './inertia.js';
 
 export type SurfaceKind = 'wing' | 'stab_h' | 'stab_v';
-export type ControlKind = 'aileron' | 'elevator' | 'rudder' | 'flap' | 'trim_tab';
-export type EngineKind = 'piston_prop' | 'turboprop' | 'jet' | 'electric';
-export type GearLegKind = 'wheel' | 'tail_wheel' | 'skid';
+const CONTROL_KINDS = [
+  'aileron',
+  'elevator',
+  'rudder',
+  'flap',
+  'trim_tab',
+  // of a fly-by-wire aircraft: moved by its flight control computer only
+  'flaperon',
+  'leading_edge_flap',
+  'airbrake',
+] as const;
+const ENGINE_KINDS = [
+  'piston_prop',
+  'turboprop',
+  'jet',
+  'turbofan_afterburning',
+  'electric',
+] as const;
+const GEAR_LEG_KINDS = ['wheel', 'nose_wheel', 'tail_wheel', 'skid'] as const;
+
+export type ControlKind = (typeof CONTROL_KINDS)[number];
+export type EngineKind = (typeof ENGINE_KINDS)[number];
+export type GearLegKind = (typeof GEAR_LEG_KINDS)[number];
 
 export interface FsimSurface {
   readonly name: string;
@@ -48,11 +68,28 @@ export interface FsimEngine {
   /** Node name of the thrust point. */
   readonly thrustPoint: string;
   readonly thrustDir: '-Z';
+  /** 0 for an engine without a propeller. */
   readonly propDiameterM: number;
+  /** 0 for an engine without a propeller. */
   readonly blades: number;
   readonly spinSign: 1 | -1;
   readonly spinAxis: 'Z';
   readonly disc?: string;
+  /** Variable nozzle: the petals turn about `axis` from closed to `openRad`. */
+  readonly nozzle?: {
+    readonly petals: readonly string[];
+    readonly axis: string;
+    readonly openRad: number;
+  };
+  /** Node of the afterburner's flame, hidden while it is off. */
+  readonly flame?: string;
+}
+
+export interface FsimTurn {
+  readonly node: string;
+  readonly axis: string;
+  /** Rotation from the rest pose: a door fully open, a steered wheel at full travel. */
+  readonly maxRad: number;
 }
 
 export interface FsimGearLeg {
@@ -68,6 +105,9 @@ export interface FsimGearLeg {
     readonly axis: string;
     readonly retractedRad: number;
   };
+  /** Doors of the leg's bay that the file gives an angle for: closed in the rest pose. */
+  readonly doors: readonly FsimTurn[];
+  readonly steer?: FsimTurn;
 }
 
 export interface FsimMassLine {
@@ -93,6 +133,8 @@ export interface FsimPhysics {
     readonly wingAreaM2: number;
     readonly macM: number;
     readonly aspectRatio: number;
+    /** Wing area with the part inside the fuselage, for files whose panels leave it out. */
+    readonly wingAreaGrossM2?: number;
     readonly gapM?: number;
     readonly staggerM?: number;
   };
@@ -204,7 +246,7 @@ function control(d: Doc, path: string): FsimControl {
   };
   return {
     node: str(d, 'node', path),
-    kind: oneOf(d, 'kind', path, ['aileron', 'elevator', 'rudder', 'flap', 'trim_tab'] as const),
+    kind: oneOf(d, 'kind', path, CONTROL_KINDS),
     surface: str(d, 'surface', path),
     commandSign: sign(d, 'command_sign', path),
     positive: str(d, 'positive', path),
@@ -217,26 +259,56 @@ function control(d: Doc, path: string): FsimControl {
   };
 }
 
-function engine(d: Doc, path: string): FsimEngine {
-  const disc = d.disc;
+/** Kinds that drive a propeller. */
+const PROPELLER_KINDS: readonly EngineKind[] = ['piston_prop', 'turboprop', 'electric'];
+
+function strings(owner: Doc, key: string, path: string): readonly string[] {
+  return (arr(owner, key, path) as readonly unknown[]).map((n, i) => {
+    if (typeof n !== 'string') {
+      fail(`${path}${key}.${i}`, 'is not a string');
+    }
+    return n;
+  });
+}
+
+function turnOf(d: Doc, path: string, angleKey: string): FsimTurn {
   return {
     node: str(d, 'node', path),
-    kind: oneOf(d, 'kind', path, ['piston_prop', 'turboprop', 'jet', 'electric'] as const),
+    axis: str(d, 'axis', path),
+    maxRad: num(d, angleKey, path) * DEG,
+  };
+}
+
+function engine(d: Doc, path: string): FsimEngine {
+  const disc = d.disc;
+  const kind = oneOf(d, 'kind', path, ENGINE_KINDS);
+  const propeller = PROPELLER_KINDS.includes(kind);
+  const nozzle = d.nozzle === undefined ? undefined : obj(d, 'nozzle', path);
+  return {
+    node: str(d, 'node', path),
+    kind,
     thrustPoint: str(d, 'thrust_point', path),
     thrustDir: oneOf(d, 'thrust_dir', path, ['-Z'] as const),
-    propDiameterM: num(d, 'prop_diameter_m', path),
-    blades: num(d, 'blades', path),
+    propDiameterM: propeller ? num(d, 'prop_diameter_m', path) : 0,
+    blades: propeller ? num(d, 'blades', path) : 0,
     spinSign: sign(d, 'spin_sign', path),
     spinAxis: oneOf(d, 'spin_axis', path, ['Z'] as const),
     ...(typeof disc === 'string' ? { disc } : {}),
+    ...(nozzle === undefined
+      ? {}
+      : {
+          nozzle: {
+            petals: strings(nozzle, 'petals', `${path}nozzle.`),
+            axis: str(nozzle, 'axis', `${path}nozzle.`),
+            openRad: num(nozzle, 'open_deg', `${path}nozzle.`) * DEG,
+          },
+        }),
+    ...(typeof d.flame === 'string' ? { flame: d.flame } : {}),
   };
 }
 
 function gearLeg(d: Doc, path: string): FsimGearLeg {
-  const kind =
-    d.kind === undefined
-      ? 'wheel'
-      : oneOf(d, 'kind', path, ['wheel', 'tail_wheel', 'skid'] as const);
+  const kind = d.kind === undefined ? 'wheel' : oneOf(d, 'kind', path, GEAR_LEG_KINDS);
   const leg = {
     contact: str(d, 'contact', path),
     kind,
@@ -244,6 +316,16 @@ function gearLeg(d: Doc, path: string): FsimGearLeg {
     strutTravelM: num(d, 'strut_travel_m', path),
     steerable: d.steerable === true,
     castering: d.castering === true,
+    doors:
+      d.doors === undefined
+        ? []
+        : (arr(d, 'doors', path) as readonly unknown[]).flatMap((x, i) =>
+            // a door given by its name alone has no angle to open to: it stays as modelled
+            typeof x === 'string' ? [] : [turnOf(x as Doc, `${path}doors.${i}.`, 'open_deg')],
+          ),
+    ...(d.steer === undefined
+      ? {}
+      : { steer: turnOf(obj(d, 'steer', path), `${path}steer.`, 'max_deg') }),
   };
   if (d.retract === undefined) {
     return leg;
@@ -302,6 +384,7 @@ export function parsePhysicsFsim(rootExtras: unknown): FsimPhysics {
   const dims = obj(doc, 'dimensions', '');
   const gapM = optNum(dims, 'gap_m', 'dimensions.');
   const staggerM = optNum(dims, 'stagger_m', 'dimensions.');
+  const grossM2 = optNum(dims, 'wing_area_gross_m2', 'dimensions.');
   const gear = obj(doc, 'gear', '');
   const bounds = obj(doc, 'bounds_m', '');
   const colliders = obj(doc, 'colliders', '');
@@ -335,6 +418,7 @@ export function parsePhysicsFsim(rootExtras: unknown): FsimPhysics {
       wingAreaM2: num(dims, 'wing_area_m2', 'dimensions.'),
       macM: num(dims, 'mac_m', 'dimensions.'),
       aspectRatio: num(dims, 'aspect_ratio', 'dimensions.'),
+      ...(grossM2 === undefined ? {} : { wingAreaGrossM2: grossM2 }),
       ...(gapM === undefined ? {} : { gapM }),
       ...(staggerM === undefined ? {} : { staggerM }),
     },
@@ -351,12 +435,7 @@ export function parsePhysicsFsim(rootExtras: unknown): FsimPhysics {
       : {
           slats: {
             kind: oneOf(slats, 'kind', 'slats.', ['automatic'] as const),
-            nodes: arr(slats, 'nodes', 'slats.').map((n, i) => {
-              if (typeof n !== 'string') {
-                fail(`slats.nodes.${i}`, 'is not a string');
-              }
-              return n;
-            }),
+            nodes: strings(slats, 'nodes', 'slats.'),
           },
         }),
     boundsM: { min: vec(bounds, 'min', 'bounds_m.'), max: vec(bounds, 'max', 'bounds_m.') },

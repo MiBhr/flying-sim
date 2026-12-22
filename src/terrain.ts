@@ -1,5 +1,5 @@
-// The world's terrain (USF @usf/terrain): the world is a local tangent plane at the home field,
-// Jelenia Góra (src/home.ts), and everything on the ground comes from a tileset
+// The world's terrain (USF @usf/terrain): the world is a local tangent plane at the aircraft's field
+// (src/home.ts), and everything on the ground comes from a tileset
 // (src/terrain-source.ts): heights, land cover, and the map's roads, railways, water, runways,
 // buildings and trees. Nothing is flattened or added: the tileset is the only source of the ground.
 
@@ -57,6 +57,9 @@ export function createWorldTerrain(source: TerrainSource = syntheticSource()): T
     tileset: source.tileset,
     baseUrl: source.baseUrl,
     fetchTile: source.fetchTile,
+    composition: {
+      surface: { kind: source.tileset.layers.imagery === undefined ? 'classes' : 'imagery' },
+    },
   });
 }
 

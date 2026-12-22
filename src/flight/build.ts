@@ -1,9 +1,10 @@
 // Builds the immutable `Airframe` from the aircraft's files and flight data (spec §6). All
 // geometry → aerodynamics derivation lives here, once, at load.
 
-import type { Vec3 } from '@usf/core';
+import { type Vec3, vec3Add } from '@usf/core';
 import { type AircraftFlightData, airfoilFor, validateFlightData } from './aircraft-data.js';
 import type {
+  Airbrake,
   Airframe,
   BodyElement,
   DownwashLink,
@@ -17,7 +18,7 @@ import { buildParts, cornerHull } from './damage/parts.js';
 import { corners } from './damage/primitive.js';
 import type { FuselageSection } from './elements/fuselage-flow.js';
 import { landingLoadN } from './elements/gear-leg.js';
-import type { FsimGearLeg, FsimPhysics, FsimSurface } from './fsim.js';
+import type { FsimControl, FsimGearLeg, FsimPhysics, FsimSurface } from './fsim.js';
 import { inertiaTensor } from './inertia.js';
 import type { LoadedAircraftFiles } from './load.js';
 import { FORWARD, vec3Dot, vec3Normalize, vec3Scale, vec3Sub } from './math.js';
@@ -32,9 +33,14 @@ export function datcomLiftSlope(aspectRatio: number, tanSweepHalfChord: number):
   return (2 * Math.PI * a) / (2 + Math.sqrt(a * a * (1 + tanSweepHalfChord ** 2) + 4));
 }
 
-/** Oswald span efficiency, Raymer straight-wing estimate, clamped to [0.5, 0.95]. */
-export function oswaldFactor(aspectRatio: number): number {
-  const e = 1.78 * (1 - 0.045 * aspectRatio ** 0.68) - 0.64;
+/**
+ * Oswald span efficiency, clamped to [0.5, 0.95]: Raymer's straight-wing estimate, from 30° of
+ * leading-edge sweep his swept-wing one ("Aircraft Design", eq. 12.49 and 12.50).
+ */
+export function oswaldFactor(aspectRatio: number, sweepLeRad = 0): number {
+  const base = 1 - 0.045 * aspectRatio ** 0.68;
+  const e =
+    sweepLeRad > 30 * DEG ? 4.61 * base * Math.cos(sweepLeRad) ** 0.15 - 3.1 : 1.78 * base - 0.64;
   return Math.min(0.95, Math.max(0.5, e));
 }
 
@@ -132,6 +138,64 @@ function biplanePartners(surfaces: readonly FsimSurface[]): ReadonlyMap<string, 
   return partners;
 }
 
+/** Lift of a panel beside a body over that of the panel alone, at r/s = 0, 0.2, 0.4, 0.6, 0.8, 1. */
+const PANEL_WITH_BODY = [1, 1.16, 1.35, 1.55, 1.77, 2];
+
+/** `PANEL_WITH_BODY` at the body radius over the semi-span `rs`. */
+function panelWithBody(rs: number): number {
+  const x = Math.min(1, Math.max(0, rs)) * (PANEL_WITH_BODY.length - 1);
+  const i = Math.min(PANEL_WITH_BODY.length - 2, Math.floor(x));
+  const a = PANEL_WITH_BODY[i] ?? 1;
+  return a + ((PANEL_WITH_BODY[i + 1] ?? a) - a) * (x - i);
+}
+
+/**
+ * The lift a panel and the body beside it have together over that of the panel alone, as one strip
+ * on the body (W. C. Pitts, J. N. Nielsen and G. E. Kaattari, NACA Report 1307, slender-body
+ * values): (1 + r/s)² for the angle of attack, `PANEL_WITH_BODY` for the deflection of an
+ * all-moving panel. Only for files whose panels leave out the surface inside the fuselage. Its
+ * skin drag is the fuselage's.
+ */
+function carryOver(
+  s: FsimSurface,
+  g: PanelGeometry,
+  allMoving: FsimControl | undefined,
+  lifting: Pick<Strip, 'chordDir' | 'normal' | 'liftSlope' | 'oswald' | 'aspectRatio' | 'airfoil'>,
+): Strip {
+  const inside = Math.abs(g.root.x);
+  const rs = inside / (inside + s.spanM);
+  const extra = (1 + rs) ** 2 - 1;
+  const eta = -inside / 2 / s.spanM;
+  return {
+    ...lifting,
+    surface: 'Fuselage',
+    carriedFrom: s.name,
+    kind: s.kind,
+    side: g.side,
+    point: pointAt(g, s.spanM, eta),
+    spanDir: g.outboard,
+    areaM2: extra * s.areaM2,
+    chordM: s.rootChordM,
+    tanSweepHalf: g.tanSweepHalf,
+    airfoil: { ...lifting.airfoil, cd0: 0 },
+    controls:
+      allMoving === undefined
+        ? []
+        : [
+            {
+              control: allMoving.node,
+              kind: allMoving.kind,
+              tau: (panelWithBody(rs) - 1) / extra,
+              fraction: 1,
+              chordRatio: 1,
+              clMaxPerRad: 0,
+            },
+          ],
+    slatted: false,
+    slatClMaxIncrement: 0,
+  };
+}
+
 function buildStrips(
   fsim: FsimPhysics,
   data: AircraftFlightData,
@@ -154,9 +218,13 @@ function buildStrips(
     // biplane: the mutual interference acts as a lower effective aspect ratio A / (1 + σ), which
     // raises the induced drag by 1 + σ and lowers the lift slope (Munk/Prandtl, spec §6.2)
     const sigma = partnerSurface ? biplaneSigma(gapM / fsim.dimensions.spanM) : 0;
-    const aspectRatio = g.aspectRatio / (1 + sigma);
+    // panels that leave out the wing inside the fuselage: the whole wing's aspect ratio, and the
+    // part inside carried by strips of its own (below)
+    const grossM2 = s.kind === 'wing' ? fsim.dimensions.wingAreaGrossM2 : undefined;
+    const planform = grossM2 === undefined ? g.aspectRatio : fsim.dimensions.spanM ** 2 / grossM2;
+    const aspectRatio = planform / (1 + sigma);
     const liftSlope = datcomLiftSlope(aspectRatio, g.tanSweepHalf);
-    const oswald = oswaldFactor(g.aspectRatio);
+    const oswald = oswaldFactor(planform, s.sweepLeRad);
     const raw = Array.from({ length: STRIPS_PER_PANEL }, (_, i) => {
       const eta = (i + 0.5) / STRIPS_PER_PANEL;
       const chord = s.rootChordM + (s.tipChordM - s.rootChordM) * eta;
@@ -165,6 +233,20 @@ function buildStrips(
     const scale = s.areaM2 / raw.reduce((sum, r) => sum + r.area, 0);
     // trim tabs act through the elevator bias of the linkage (spec §7.7): no strip effect of their own
     const controls = fsim.controls.filter((c) => c.surface === s.name && c.kind !== 'trim_tab');
+    const clMaxPerRad = (c: (typeof controls)[number]): number => {
+      const full =
+        c.kind === 'flap'
+          ? data.flaps && { clMax: data.flaps.clMaxIncrement, rad: c.maxRad }
+          : c.kind === 'flaperon'
+            ? data.flyByWire && {
+                clMax: data.flyByWire.droopClMax,
+                rad: data.flyByWire.droopDeg * DEG,
+              }
+            : c.kind === 'leading_edge_flap'
+              ? data.flyByWire && { clMax: data.flyByWire.leadingEdgeClMax, rad: c.maxRad }
+              : undefined;
+      return full === undefined || full.rad <= 0 ? 0 : full.clMax / full.rad;
+    };
     const slatEta = slatPoints
       .filter((p) => Math.sign(p.x) === g.side && s.kind === 'wing')
       .map((p) => etaOf(g, s.spanM, p));
@@ -181,6 +263,26 @@ function buildStrips(
       z: -Math.sin(inc) * FORWARD.z + Math.cos(inc) * g.baseNormal.z,
     });
     const partner = partners.get(s.name);
+    const section = {
+      alpha0Rad: af.alpha0Deg * DEG,
+      clMax: af.clMax * data.calibration.clMax,
+      cd0: af.cd0 * data.calibration.cd0,
+      stallWidthRad: af.stallWidthDeg * DEG,
+      cmAc: af.cmAc,
+    };
+    if (fsim.dimensions.wingAreaGrossM2 !== undefined && g.side !== 0) {
+      const allMoving = controls.find((c) => c.kind === 'elevator' && c.chordRatio >= 1);
+      strips.push(
+        carryOver(s, g, allMoving, {
+          chordDir,
+          normal,
+          liftSlope,
+          oswald,
+          aspectRatio,
+          airfoil: section,
+        }),
+      );
+    }
     for (const r of raw) {
       const lo = r.i / STRIPS_PER_PANEL;
       const hi = (r.i + 1) / STRIPS_PER_PANEL;
@@ -196,10 +298,7 @@ function buildStrips(
             tau: flapTau(c.chordRatio),
             fraction: Math.min(1, overlap / (hi - lo)),
             chordRatio: c.chordRatio,
-            clMaxPerRad:
-              c.kind === 'flap' && data.flaps !== undefined && c.maxRad > 0
-                ? data.flaps.clMaxIncrement / c.maxRad
-                : 0,
+            clMaxPerRad: clMaxPerRad(c),
           });
         }
       }
@@ -216,13 +315,8 @@ function buildStrips(
         liftSlope,
         oswald,
         aspectRatio,
-        airfoil: {
-          alpha0Rad: af.alpha0Deg * DEG,
-          clMax: af.clMax * data.calibration.clMax,
-          cd0: af.cd0 * data.calibration.cd0,
-          stallWidthRad: af.stallWidthDeg * DEG,
-          cmAc: af.cmAc,
-        },
+        tanSweepHalf: g.tanSweepHalf,
+        airfoil: section,
         controls: stripControls,
         slatted: hi > slatFrom,
         slatClMaxIncrement: hi > slatFrom ? (data.slats?.clMaxIncrement ?? 0) : 0,
@@ -251,6 +345,16 @@ function buildBodies(data: AircraftFlightData): BodyElement[] {
       gearTag: e.tag === 'gear',
     })),
   ];
+}
+
+function buildAirbrakes(fsim: FsimPhysics): Airbrake[] {
+  return fsim.controls
+    .filter((c) => c.kind === 'airbrake')
+    .map((c) => ({
+      control: c.node,
+      point: vec3Scale(vec3Add(c.hinge[0], c.hinge[1]), 0.5),
+      areaM2: c.areaM2,
+    }));
 }
 
 function nodePoint(nodes: ReadonlyMap<string, Vec3>, name: string): Vec3 {
@@ -484,9 +588,12 @@ function buildDownwash(fsim: FsimPhysics): DownwashLink | undefined {
   const kLambda = (10 - 3 * taper) / 7;
   const kH = (1 - Math.abs(tailHeightM / b)) / Math.cbrt((2 * tailArmM) / b);
   const slope = 4.44 * (kA * kLambda * kH * Math.sqrt(Math.cos(sweepLe))) ** 1.19;
-  const wingSlope = datcomLiftSlope(a, Math.tan(sweepLe));
+  // the slope the wing's strips have: over the half-chord sweep where the file gives the whole wing
+  const taperTerm = (2 * (1 - taper)) / (a * (1 + taper));
+  const swept = fsim.dimensions.wingAreaGrossM2 !== undefined;
+  const wingSlope = datcomLiftSlope(a, Math.tan(sweepLe) - (swept ? taperTerm : 0));
   return {
-    wingAreaM2: wings.reduce((sum, w) => sum + w.areaM2, 0),
+    wingAreaM2: fsim.dimensions.wingAreaGrossM2 ?? wings.reduce((sum, w) => sum + w.areaM2, 0),
     wingAspectRatio: a,
     tailArmM,
     factor: (slope * Math.PI * a) / (2 * wingSlope),
@@ -504,6 +611,8 @@ export function buildAirframe(files: LoadedAircraftFiles, data: AircraftFlightDa
     inertiaBody: inertiaTensor(fsim.mass.inertia),
     strips,
     bodies: buildBodies(data),
+    slenderBodies: data.slenderBodies ?? [],
+    airbrakes: buildAirbrakes(fsim),
     ...fuselageOf(files, strips),
     engines: buildEngines(fsim, data, nodes),
     legs,

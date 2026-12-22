@@ -2,9 +2,14 @@
 // (src/tree-lod.ts): far ones instanced in one mesh per map tile and kind (so tiles off screen, and
 // outside the Sun's shadow box, are culled), near ones in full (src/tree-models.ts: limbs and
 // textured leaf cards), one mesh per archetype and part, refilled as the camera moves. All cast and
-// receive the Sun's shadow. Tiles come and go as the camera moves, one a frame.
+// receive the Sun's shadow; outside its box a soft ellipse stands in for it (src/tree-shadows.ts).
+// Lambert materials: foliage has no gloss, and they cost less than physically based ones. Tiles come and go as the camera moves, one a frame.
 
 import { useFrame } from '@react-three/fiber';
+import type { Vec3 } from '@usf/core';
+import { getEnvironment } from '@usf/environment';
+import { useWorld } from '@usf/ui';
+import { type Entity, LocalTransform } from '@usf/world';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import {
   type BufferGeometry,
@@ -19,8 +24,9 @@ import {
   LinearMipmapLinearFilter,
   type Material,
   Matrix4,
+  type Mesh,
   MeshDepthMaterial,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   Quaternion,
   RGBADepthPacking,
   RGBAFormat,
@@ -30,6 +36,13 @@ import {
 import { unitTreeGeometry } from './far-tree.js';
 import { NEAR_M, REFILL_M, treeLodUniforms, withTreeLod } from './tree-lod.js';
 import { leafTexture, TREE_VARIANTS, treeModel, treeVariant } from './tree-models.js';
+import {
+  castOf,
+  createTreeShadowMaterial,
+  createTreeShadows,
+  shadowBoxOnGround,
+  treeShadowUniforms,
+} from './tree-shadows.js';
 import type { MapTrees, Tree, TreeKind, TreeTile } from './trees.js';
 
 /** Trees of the tiles this near the camera are drawn, m: past it a tree is under a pixel or two. */
@@ -70,11 +83,11 @@ interface NearArchetype {
 }
 
 interface TreeMaterials {
-  readonly far: MeshStandardMaterial;
+  readonly far: MeshLambertMaterial;
   readonly farDepth: MeshDepthMaterial;
-  readonly bark: MeshStandardMaterial;
+  readonly bark: MeshLambertMaterial;
   readonly barkDepth: MeshDepthMaterial;
-  readonly leaves: Record<TreeKind, MeshStandardMaterial>;
+  readonly leaves: Record<TreeKind, MeshLambertMaterial>;
   readonly leavesDepth: Record<TreeKind, MeshDepthMaterial>;
 }
 
@@ -86,6 +99,13 @@ interface DrawnTile {
   readonly colours: Float32Array;
   readonly archetypeOf: Uint8Array;
   readonly far: readonly { readonly kind: TreeKind; readonly mesh: InstancedMesh }[];
+  readonly shadows: Mesh | undefined;
+}
+
+/** The Sun's shadow box, as `SunLight` has it. */
+export interface ShadowBox {
+  readonly extentM: number;
+  readonly rangeM: number;
 }
 
 /** The trees round the camera, both levels of detail, under one group. */
@@ -99,8 +119,13 @@ class TreeView {
   private readonly archetypes: NearArchetype[] = [];
   private readonly drawn = new Map<string, DrawnTile>();
   private filledAt: Vector3 | undefined;
+  private readonly shadowUniforms = treeShadowUniforms();
+  private readonly shadowMaterial = createTreeShadowMaterial(this.shadowUniforms);
 
-  constructor(private readonly trees: MapTrees) {
+  constructor(
+    private readonly trees: MapTrees,
+    private readonly groundHeight: (x: number, z: number) => number,
+  ) {
     const u = this.uniforms;
     const depth = (map?: DataTexture): MeshDepthMaterial =>
       new MeshDepthMaterial({
@@ -111,23 +136,22 @@ class TreeView {
       broadleaf: leafMap('broadleaf'),
       conifer: leafMap('conifer'),
     };
-    const leaves = (kind: TreeKind): MeshStandardMaterial =>
+    const leaves = (kind: TreeKind): MeshLambertMaterial =>
       withTreeLod(
-        new MeshStandardMaterial({
+        new MeshLambertMaterial({
           map: maps[kind],
           vertexColors: true,
           alphaTest: LEAF_ALPHA_TEST,
           side: DoubleSide,
-          roughness: 0.9,
         }),
         u,
         'near',
         true,
       );
     this.materials = {
-      far: withTreeLod(new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), u, 'far'),
+      far: withTreeLod(new MeshLambertMaterial({ vertexColors: true }), u, 'far'),
       farDepth: withTreeLod(depth(), u, 'far'),
-      bark: withTreeLod(new MeshStandardMaterial({ vertexColors: true, roughness: 1 }), u, 'near'),
+      bark: withTreeLod(new MeshLambertMaterial({ vertexColors: true }), u, 'near'),
       barkDepth: withTreeLod(depth(), u, 'near'),
       leaves: { broadleaf: leaves('broadleaf'), conifer: leaves('conifer') },
       leavesDepth: {
@@ -189,7 +213,25 @@ class TreeView {
       this.group.add(mesh);
       far.push({ kind, mesh });
     }
-    return { tile, matrices, colours, archetypeOf, far };
+    let shadows: Mesh | undefined;
+    if (trees.length > 0) {
+      shadows = createTreeShadows(trees, this.groundHeight, this.shadowMaterial);
+      this.group.add(shadows);
+    }
+    return { tile, matrices, colours, archetypeOf, far, shadows };
+  }
+
+  /** Turns the stand-in shadows with the Sun, and leaves out the ground under the shadow map. */
+  light(sun: Vec3, craft: Vec3 | undefined, box: ShadowBox | undefined): void {
+    this.shadowUniforms.uCast.value.copy(castOf(sun));
+    if (craft === undefined || box === undefined) {
+      this.shadowUniforms.uBox.value.set(0, 0, 0, 0);
+      return;
+    }
+    const ground = this.groundHeight(craft.x, craft.z);
+    this.shadowUniforms.uBox.value.copy(
+      shadowBoxOnGround(craft, ground, sun, box.extentM, box.rangeM),
+    );
   }
 
   /** Follows the camera: the split's viewer position, the tiles in view and the near trees. */
@@ -215,6 +257,10 @@ class TreeView {
         for (const { mesh } of d.far) {
           this.group.remove(mesh);
           mesh.dispose();
+        }
+        if (d.shadows !== undefined) {
+          this.group.remove(d.shadows);
+          d.shadows.geometry.dispose();
         }
         this.drawn.delete(id);
         continue;
@@ -301,6 +347,10 @@ class TreeView {
         child.dispose();
       }
     }
+    for (const { shadows } of this.drawn.values()) {
+      shadows?.geometry.dispose();
+    }
+    this.shadowMaterial.dispose();
     for (const g of [
       ...Object.values(this.farGeometry),
       ...Object.values(this.distantGeometry),
@@ -315,7 +365,7 @@ class TreeView {
       ...Object.values(leavesDepth),
     ];
     for (const m of all) {
-      if (m instanceof MeshStandardMaterial) {
+      if (m instanceof MeshLambertMaterial) {
         m.map?.dispose();
       }
       m.dispose();
@@ -323,9 +373,26 @@ class TreeView {
   }
 }
 
-export function TreeLayer({ trees }: { readonly trees: MapTrees }): ReactNode {
-  const view = useMemo(() => new TreeView(trees), [trees]);
+export interface TreeLayerProps {
+  readonly trees: MapTrees;
+  /** World height of the ground at (x, z). */
+  readonly groundHeight: (x: number, z: number) => number;
+  /** The aircraft, on which the Sun's shadow box is centred. */
+  readonly craft: Entity;
+  /** The Sun's shadow box; undefined without a shadow map. */
+  readonly shadowBox: ShadowBox | undefined;
+}
+
+export function TreeLayer({ trees, groundHeight, craft, shadowBox }: TreeLayerProps): ReactNode {
+  const world = useWorld();
+  const view = useMemo(() => new TreeView(trees, groundHeight), [trees, groundHeight]);
   useEffect(() => () => view.dispose(), [view]);
-  useFrame(({ camera }) => view.update(camera));
+  useFrame(({ camera }) => {
+    view.update(camera);
+    const sun = getEnvironment(world)?.sky.sun.directionWorld;
+    if (sun !== undefined) {
+      view.light(sun, world.get(craft, LocalTransform)?.position, shadowBox);
+    }
+  });
   return <primitive object={view.group} />;
 }

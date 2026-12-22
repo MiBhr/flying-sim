@@ -8,13 +8,14 @@ import {
 } from './aircraft-select.js';
 
 describe('aircraft selection', () => {
-  it('offers the Fokker and the Albatros', () => {
+  it('offers every aircraft, in this order', () => {
     expect(AIRCRAFT.map((a) => a.id)).toEqual([
       'fokker_ev_stec',
       'albatros_b2',
       'fokker_d7',
       'bristol_f2b',
       'pzl_los',
+      'fa50',
     ]);
   });
 

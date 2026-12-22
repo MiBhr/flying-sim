@@ -3,11 +3,13 @@
 // (pure). Body frame inside, world frame at the boundary.
 
 import { type Quat, VEC3_ZERO, type Vec3, vec3Add } from '@usf/core';
+import { isTurbofan } from './aircraft-data.js';
 import type { Airframe, Strip } from './airframe.js';
 import type { Air } from './atmosphere.js';
 import { initialCockpit, updateCockpit } from './cockpit.js';
 import type { PilotCommands } from './commands.js';
 import { bodyForce } from './elements/body.js';
+import { centreShift, waveDragArea } from './elements/compressibility.js';
 import { fuselageSidewash } from './elements/fuselage-flow.js';
 import { gearLegForce } from './elements/gear-leg.js';
 import {
@@ -17,6 +19,7 @@ import {
   solveContacts,
 } from './elements/hull-contact.js';
 import { inSlipstream, slipstreamVelocity, swirlVelocity } from './elements/propeller.js';
+import { slenderBodyForce } from './elements/slender-body.js';
 import { stripAlpha, stripForce, stripMoment } from './elements/strip.js';
 import type { GroundFn } from './ground.js';
 import { angularAccelerationWorld } from './inertia.js';
@@ -40,9 +43,8 @@ import {
   NO_DAMAGE,
 } from './state.js';
 import { GEAR_DOWN, GEAR_UP, type GearState } from './subsystems/gear.js';
-import type { PistonEngineState } from './subsystems/piston-engine.js';
 import { createSubsystems } from './subsystems/registry.js';
-import type { Subsystem, SubsystemContext } from './subsystems/subsystem.js';
+import type { MeasuredMotion, Subsystem, SubsystemContext } from './subsystems/subsystem.js';
 
 /** World-frame motion of the centre of mass (the model origin). */
 export interface Kinematics {
@@ -100,6 +102,7 @@ export interface PartLoad {
 }
 
 const SEA_LEVEL_DENSITY = 1.225;
+const G0 = 9.80665;
 /** Below this airspeed the wing's lift coefficient (for the downwash) is referred to it, m/s. */
 const DOWNWASH_MIN_SPEED_MS = 10;
 /** Steering angle of a steerable or steering tail wheel at full pedal, rad (assumed). */
@@ -114,6 +117,16 @@ export function subsystemsOf(airframe: Airframe): readonly Subsystem<unknown>[] 
     subsystemCache.set(airframe, list);
   }
   return list;
+}
+
+/** Mass now: the airframe's less the fuel burnt (turbofans; the others' is left out), kg. */
+export function currentMassKg(airframe: Airframe, s: AircraftStateData): number {
+  let burnt = 0;
+  for (const e of airframe.engines) {
+    const engine = s.subsystems[`engine_${e.index + 1}`] as { fuelUsedKg?: number } | undefined;
+    burnt += engine?.fuelUsedKg ?? 0;
+  }
+  return airframe.massKg - burnt;
 }
 
 function gearState(s: AircraftStateData): GearState {
@@ -142,12 +155,14 @@ function subsystemContext(
   k: Kinematics,
   air: Air,
   outputs: Readonly<Record<string, number>>,
+  motion?: MeasuredMotion,
 ): SubsystemContext {
   return {
     cockpit: s.cockpit,
     kinematics: { velocityBody: m.velocityBody, omegaBody: m.omegaBody, altitudeM: k.position.y },
     air,
     airspeedMs: m.speed,
+    motion,
     outputs,
   };
 }
@@ -183,6 +198,9 @@ function slatOpening(airframe: Airframe, strip: Strip, vLocal: Vec3): number {
   const [open0, open1] = slats.openAlphaDeg;
   return Math.min(1, Math.max(0, (alphaDeg - open0) / (open1 - open0)));
 }
+
+/** Drag coefficient of an airbrake's plate (assumed: a flat plate's). */
+const AIRBRAKE_CD = 1.2;
 
 /** Foliage drag per metre of crown crossed (assumed). */
 const FOLIAGE_CD_PER_M = 0.5;
@@ -261,7 +279,7 @@ function propStrike(
   const p = airframe.parts?.parts[part];
   const e =
     p?.kind === 'prop' && p.engineIndex !== undefined ? airframe.engines[p.engineIndex] : undefined;
-  if (e === undefined || e.broken === true) {
+  if (e === undefined || e.broken === true || isTurbofan(e.data)) {
     return undefined;
   }
   const omega = ((outputs[`rpm:${e.index + 1}`] ?? 0) * 2 * Math.PI) / 60;
@@ -298,6 +316,10 @@ export function computeLoads(
   const outputs = subsystemOutputs(airframe, s);
   const deflections = deflectionsFrom(outputs);
   const gear = gearState(s);
+  const massKg = currentMassKg(airframe, s);
+  const mach = m.speed / air.speedOfSoundMs;
+  const compressible = airframe.data.compressibility;
+  const flow = compressible === undefined ? undefined : { mach, data: compressible };
 
   let force: Vec3 = VEC3_ZERO;
   let torque: Vec3 = VEC3_ZERO;
@@ -338,16 +360,18 @@ export function computeLoads(
   };
 
   // slipstream increment of each engine (far wake), from the thrust of the last step
-  const slip = airframe.engines.map((e) => {
-    const thrust = e.broken === true ? 0 : (outputs[`thrustN:${e.index + 1}`] ?? 0);
-    const axial = vec3Dot(m.velocityBody, e.thrustDir);
-    const area = (Math.PI * e.diameterM * e.diameterM) / 4;
-    const dv = slipstreamVelocity(thrust, rho, area, axial);
-    // mass flow through the disc, which the flow crosses at the airspeed plus half the increment
-    const massFlow = rho * area * Math.max(0, axial + dv / 2);
-    const torqueNm = outputs[`propTorqueNm:${e.index + 1}`] ?? 0;
-    return { e, dv, massFlow, torqueNm };
-  });
+  const slip = airframe.engines
+    .filter((e) => e.diameterM > 0)
+    .map((e) => {
+      const thrust = e.broken === true ? 0 : (outputs[`thrustN:${e.index + 1}`] ?? 0);
+      const axial = vec3Dot(m.velocityBody, e.thrustDir);
+      const area = (Math.PI * e.diameterM * e.diameterM) / 4;
+      const dv = slipstreamVelocity(thrust, rho, area, axial);
+      // mass flow through the disc, which the flow crosses at the airspeed plus half the increment
+      const massFlow = rho * area * Math.max(0, axial + dv / 2);
+      const torqueNm = outputs[`propTorqueNm:${e.index + 1}`] ?? 0;
+      return { e, dv, massFlow, torqueNm };
+    });
   const downwashMs = s.aero.downwashRad * m.speed;
 
   let wingLift = 0;
@@ -395,8 +419,11 @@ export function computeLoads(
         v = vec3Sub(v, swirl);
       }
     }
-    const f = stripForce(strip, v, rho, deflections, slatOpening(airframe, strip, v));
-    add(strip.kind, f, strip.point, part);
+    const f = stripForce(strip, v, rho, deflections, slatOpening(airframe, strip, v), flow);
+    // in supersonic flow the lift acts farther aft than the quarter chord
+    const aft = flow === undefined ? 0 : centreShift(mach) * strip.chordM;
+    const at = aft === 0 ? strip.point : vec3Add(strip.point, vec3Scale(strip.chordDir, -aft));
+    add(strip.kind, f, at, part);
     addTorque(strip.kind, stripMoment(strip, v, rho), part);
     if (strip.kind === 'wing') {
       wingLift += vec3Dot(f, liftDir);
@@ -413,6 +440,29 @@ export function computeLoads(
       model?.bodyPart[bodyIndex] ?? 0,
     );
   });
+
+  for (const body of airframe.slenderBodies) {
+    const v = vec3Add(m.velocityBody, vec3Cross(m.omegaBody, body.point));
+    add('body', slenderBodyForce(body, v, rho), body.point);
+  }
+  for (const brake of airframe.airbrakes) {
+    // a plate across the flow, its frontal area growing with sin δ, its normal force too (assumed)
+    const open = Math.sin(deflections.get(brake.control) ?? 0) ** 2;
+    if (open > 0) {
+      const v = vec3Add(m.velocityBody, vec3Cross(m.omegaBody, brake.point));
+      const q = 0.5 * rho * vec3Length(v) * AIRBRAKE_CD * brake.areaM2 * open;
+      add('body', vec3Scale(v, -q), brake.point);
+    }
+  }
+  if (compressible !== undefined) {
+    const cdA =
+      waveDragArea(
+        mach,
+        compressible,
+        airframe.fsim.dimensions.wingAreaGrossM2 ?? airframe.fsim.dimensions.wingAreaM2,
+      ) * airframe.data.calibration.cd0;
+    add('body', vec3Scale(m.velocityBody, -0.5 * rho * m.speed * cdA), VEC3_ZERO);
+  }
 
   const ctx = subsystemContext(s, m, k, air, outputs);
   let rotor: Vec3 = VEC3_ZERO;
@@ -475,7 +525,7 @@ export function computeLoads(
       const arm = bodyToWorld(k.rotation, leg.contact);
       const pos = vec3Add(k.position, arm);
       const vel = vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm));
-      const steer = leg.steering ? s.cockpit.pedals * MAX_STEER_RAD : 0;
+      const steer = leg.steering ? (outputs.steerRad ?? s.cockpit.pedals * MAX_STEER_RAD) : 0;
       const r = gearLegForce(leg, pos, k.rotation, vel, ground, s.cockpit.brakes, steer);
       if (r.compressionM > 0) {
         const legTorque = vec3Cross(arm, r.forceWorld);
@@ -510,11 +560,11 @@ export function computeLoads(
     airframe.hullValid || rigidNearby
       ? {
           dtS: dt,
-          massKg: airframe.massKg,
+          massKg,
           inertiaBody: airframe.inertiaBody,
           velocity: vec3Add(
             k.velocity,
-            vec3Scale(vec3Add(step.gravity, vec3Scale(forceWorld, 1 / airframe.massKg)), dt),
+            vec3Scale(vec3Add(step.gravity, vec3Scale(forceWorld, 1 / massKg)), dt),
           ),
           angularVelocity: vec3Add(
             k.angularVelocity,
@@ -595,10 +645,14 @@ export function computeLoads(
     verticalSpeedMs: k.velocity.y,
     alphaRad: m.speed < 1e-6 ? 0 : Math.atan2(-v.y, -v.z),
     betaRad: m.speed < 1e-6 ? 0 : Math.asin(Math.max(-1, Math.min(1, v.x / m.speed))),
-    mach: m.speed / air.speedOfSoundMs,
+    mach,
     rpm: airframe.engines.map((e) => outputs[`rpm:${e.index + 1}`] ?? 0),
     shaftAngleRad: airframe.engines.map((e) => outputs[`shaftAngle:${e.index + 1}`] ?? 0),
     deflectionsRad: Object.fromEntries(deflections),
+    afterburner: airframe.engines.map((e) => outputs[`afterburner:${e.index + 1}`] ?? 0),
+    nozzle: airframe.engines.map((e) => outputs[`nozzle:${e.index + 1}`] ?? 0),
+    steerRad: outputs.steerRad ?? 0,
+    loadFactor: worldToBody(k.rotation, forceWorld).y / (massKg * G0),
     gearExtension: gear.extension,
     gearCompressionM: compression,
     loads: [...sources].map(([id, c]) => ({ id, forceBodyN: c.force, torqueBodyNm: c.torque })),
@@ -647,9 +701,21 @@ export function advance(
   const outputs: Record<string, number> = {};
   const subsystems: Record<string, unknown> = {};
   const withCockpit = { ...s, cockpit };
+  const motion: MeasuredMotion = {
+    specificForceBody: worldToBody(
+      k.rotation,
+      vec3Scale(loads.forceWorld, 1 / currentMassKg(airframe, s)),
+    ),
+    upBody: worldToBody(k.rotation, { x: 0, y: 1, z: 0 }),
+    onGround: loads.contacts.some((c) => c.kind === 'gear'),
+  };
   for (const sub of subsystemsOf(airframe)) {
     const before = s.subsystems[sub.id] ?? sub.init(airframe);
-    const after = sub.update(before, subsystemContext(withCockpit, m, k, air, { ...outputs }), dt);
+    const after = sub.update(
+      before,
+      subsystemContext(withCockpit, m, k, air, { ...outputs }, motion),
+      dt,
+    );
     subsystems[sub.id] = after;
     if (sub.outputs) {
       Object.assign(outputs, sub.outputs(after));
@@ -685,13 +751,16 @@ export function initialState(airframe: Airframe, start: 'air' | 'ground'): Aircr
   if (start === 'air') {
     for (const e of airframe.engines) {
       const id = `engine_${e.index + 1}`;
-      const engine = subsystems[id] as PistonEngineState | undefined;
+      const engine = subsystems[id] as
+        | { mode: string; shaftRadS: number; speed?: number }
+        | undefined;
       if (engine !== undefined) {
         subsystems[id] = {
           ...engine,
           mode: 'running',
           shaftRadS: (e.data.rpmRated * 2 * Math.PI) / 60,
-        } satisfies PistonEngineState;
+          ...(isTurbofan(e.data) ? { speed: 1 } : {}),
+        };
       }
     }
     if (airframe.fsim.gear.retractable) {

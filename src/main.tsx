@@ -24,6 +24,7 @@ import { UsfProvider, useFrameCallback, useWorld } from '@usf/ui';
 import { createWorld, type Entity, LocalTransform } from '@usf/world';
 import { type ReactNode, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AdaptiveResolution } from './adaptive-resolution.js';
 import { FLIGHT_DATA } from './aircraft/flight-data.js';
 import {
   AIRCRAFT,
@@ -48,7 +49,8 @@ import {
   onSlope,
   turnedStart,
 } from './flight/system.js';
-import { FIELD_LOCATION, HOME_HEADING_DEG } from './home.js';
+import { GroundPicker, usePhotographs } from './ground-view.js';
+import { FIELD, FIELD_LOCATION, HOME_HEADING_DEG } from './home.js';
 import { ControlsPanel } from './hud/controls-panel.js';
 import { damageView } from './hud/damage-view.js';
 import { EnginePanel } from './hud/engine-panel.js';
@@ -59,7 +61,12 @@ import { INPUT_MAP } from './input-map.js';
 import { createCraftOrbitCamera } from './orbit-camera.js';
 import { createPointFollowCamera, type PointFollowCamera } from './point-follow-camera.js';
 import { assetsFor, createRenderers } from './renderers.js';
+import { RunwaySurface } from './runway-surface.js';
 import { CRAFT_START, createScene, GRAVITY, type Scene } from './scene.js';
+import { SkyEnvironment } from './sky-environment.js';
+import { SurfaceFiltering } from './surface-filtering.js';
+import { featureColors, SURFACE_MATERIALS } from './surface-materials.js';
+import { createSurfaceAssets } from './surface-textures.js';
 import {
   createWorldTerrain,
   DATUM_ALTITUDE_M,
@@ -67,16 +74,26 @@ import {
   WORLD_FRAME,
   waitForGuard,
 } from './terrain.js';
-import { TerrainCover, TerrainReadyProbe } from './terrain-loading.js';
+import { TerrainCover, uncover } from './terrain-loading.js';
 import { chooseTerrainSource } from './terrain-source.js';
 import { TreeLayer } from './tree-renderer.js';
 import { MapTrees } from './trees.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
-// Profiling switches (?off=clouds,shadows,terrain,trees,minimap): leave a part of the scene out to see what it costs.
+// Profiling switches (?off=clouds,shadows,terrain,trees,minimap,
+// surfaces,reflections,adaptive): leave a part of the scene out to see what it costs.
 const OFF = new Set((new URLSearchParams(window.location.search).get('off') ?? '').split(','));
-const ASSETS = assetsFor(aircraft);
+// The aircraft's model and the close-up textures of the ground.
+const ASSETS = { ...assetsFor(aircraft), ...(await createSurfaceAssets()) };
+/** The Sun's shadow map: a box round the aircraft (USF ADR 0017), 4 cm a texel. */
+const SHADOW_BOX = { extentM: 40, rangeM: 1000 };
+
+const TEXTURED_GROUND = {
+  materials: SURFACE_MATERIALS,
+  features: { colors: featureColors(FIELD.surface.kind) },
+};
+const PLAIN_GROUND = { features: {} };
 
 /** Look of the volumetric clouds; the other settings keep USF's defaults. */
 const CLOUD_SETTINGS = {
@@ -86,7 +103,7 @@ const CLOUD_SETTINGS = {
   farSoftness: 0.85,
 };
 
-// The world round the home field, Jelenia Góra (src/terrain.ts): the ground, the map's roads, water
+// The world round the aircraft's field (src/home.ts, src/terrain.ts): the ground, the map's roads, water
 // and buildings, and its trees. Round the aircraft all of it is loaded before a step uses it (the
 // step gate below).
 const terrainSource = await chooseTerrainSource(document.baseURI);
@@ -104,7 +121,7 @@ const trees = new MapTrees(terrain, groundHeight);
 // the buildings and trees the aircraft and its debris can hit (damage model §9)
 const obstacles = mapObstacles(terrain, trees);
 
-// The flight model: aircraft with flight data fly, from runway 29 of Jelenia Góra on their wheels,
+// The flight model: aircraft with flight data fly, from the runway of their field (src/home.ts) on their wheels,
 // or with ?start=air from 1000 m above it on the same heading; the others are shown at the start
 // point so their model can still be viewed.
 const flightData = FLIGHT_DATA[aircraft];
@@ -302,10 +319,22 @@ const renderers = createRenderers(
 );
 preloadAssets(ASSETS, Object.keys(ASSETS));
 
+/** The ground, with photographs or textures as chosen in the `GroundPicker`. */
+function Ground(): ReactNode {
+  return (
+    <TerrainLayer
+      terrain={terrain}
+      photographs={usePhotographs()}
+      {...(OFF.has('surfaces') ? PLAIN_GROUND : TEXTURED_GROUND)}
+      onReady={uncover}
+    />
+  );
+}
+
 /** Aircraft picker: choosing another aircraft reloads the page with it in the address. */
 function AircraftPicker({ current }: { readonly current: AircraftId }): ReactNode {
   return (
-    <label className="aircraft-picker">
+    <label className="picker">
       Aircraft{' '}
       <select
         value={current}
@@ -379,24 +408,35 @@ createRoot(container).render(
         shadows={!OFF.has('shadows')}
       >
         <CameraLens fov={CAMERA_FOV} far={CAMERA_FAR} />
+        {!OFF.has('adaptive') && <AdaptiveResolution />}
         {/* the terrain before the sky (USF ADR 0018 §7.7); the lens keeps the far plane */}
-        {!OFF.has('terrain') && (
-          <>
-            <TerrainLayer terrain={terrain} features={{}} maxChunkBuildsPerFrame={16} />
-            <TerrainReadyProbe level={terrain.tileset.simulationLevel + 2} />
-          </>
+        <SurfaceFiltering />
+        {!OFF.has('terrain') && <Ground />}
+        {!OFF.has('terrain') && !OFF.has('surfaces') && terrainSource.real && (
+          <RunwaySurface terrain={terrain} />
         )}
-        {!OFF.has('trees') && <TreeLayer trees={trees} />}
+        {!OFF.has('trees') && (
+          <TreeLayer
+            trees={trees}
+            groundHeight={groundHeight}
+            craft={scene.craft}
+            shadowBox={OFF.has('shadows') ? undefined : SHADOW_BOX}
+          />
+        )}
         <SkyDome />
+        {!OFF.has('reflections') && <SkyEnvironment />}
         {/* the Sun's shadow box follows the aircraft (USF ADR 0017) */}
-        <SunLight shadow={OFF.has('shadows') ? false : { focus: scene.craft }} />
+        <SunLight shadow={OFF.has('shadows') ? false : { focus: scene.craft, ...SHADOW_BOX }} />
         <Moon />
         <StarField catalog={BRIGHT_STARS} />
         {!OFF.has('clouds') && <VolumetricCloudsProto settings={CLOUD_SETTINGS} />}
         <Fog />
       </SimulationView>
-      <TerrainCover />
-      <AircraftPicker current={aircraft} />
+      {!OFF.has('terrain') && <TerrainCover />}
+      <div className="pickers">
+        <AircraftPicker current={aircraft} />
+        {terrain.imagery !== undefined && <GroundPicker />}
+      </div>
       <StatusLine craft={scene.craft} />
       {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}
       {airframe === undefined ? null : <ControlsPanel airframe={airframe} craft={scene.craft} />}

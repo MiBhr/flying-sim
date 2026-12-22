@@ -1,8 +1,9 @@
 // Renderer component of the fokker_ev_stec aircraft (one renderer per aircraft).
 
 import type { Vec3 } from '@usf/core';
-import { type RendererComponent, type RendererProps, setShadowFlags, useModel } from '@usf/render';
+import { type RendererComponent, type RendererProps, useModel } from '@usf/render';
 import { type ReactNode, useLayoutEffect, useMemo } from 'react';
+import { setCraftShadows } from '../shadows.js';
 import { useAircraftAnimation } from '../use-animation.js';
 import { AIRCRAFT_ID, bindNodes, MODEL_URL, parseFsim } from './model.js';
 import { pointInModel, showLod } from './view.js';
@@ -32,7 +33,7 @@ export function createFokkerRenderer(options: FokkerRendererOptions = {}): Rende
       parseFsim(model.extras('Aircraft'));
       const nodes = bindNodes(model.node);
       showLod(model.scene, 0);
-      setShadowFlags(model.scene, { cast: true });
+      setCraftShadows(model.scene);
       return {
         chase: pointInModel(model.scene, nodes.Pt_Cam_Chase, 'Pt_Cam_Chase'),
         eye: pointInModel(model.scene, nodes.Pt_Eye, 'Pt_Eye'),

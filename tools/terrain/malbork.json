@@ -1,0 +1,12 @@
+{
+  "bounds": { "westDeg": 18, "southDeg": 53, "eastDeg": 21, "northDeg": 55 },
+  "sources": "../../../terrain-data/raw",
+  "output": "../../public/terrain/malbork",
+  "features": {
+    "files": [
+      "osm/pomorskie-latest.osm.pbf",
+      "osm/warminsko-mazurskie-latest.osm.pbf",
+      "osm/kujawsko-pomorskie-latest.osm.pbf"
+    ]
+  }
+}

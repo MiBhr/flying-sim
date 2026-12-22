@@ -8,7 +8,11 @@ import { flatGround } from './ground.js';
 import { computeLoads, initialState, type Kinematics } from './model.js';
 
 // symmetric geometry: the torque-offsetting wing incidence difference and fin offset left out
-const AIRFRAMES: Record<FlyingId, Airframe> = {
+const AIRFRAMES: Record<Exclude<FlyingId, 'fa50'>, Airframe> = {
+  albatros_b2: await loadAirframe('albatros_b2', (d) => ({
+    ...d,
+    rigging: { ...d.rigging, source: 'test', wingIncidenceDifferenceDeg: 0, finOffsetDeg: 0 },
+  })),
   fokker_d7: await loadAirframe('fokker_d7', (d) => ({
     ...d,
     rigging: { ...d.rigging, source: 'test', wingIncidenceDifferenceDeg: 0, finOffsetDeg: 0 },
@@ -18,7 +22,11 @@ const AIRFRAMES: Record<FlyingId, Airframe> = {
     rigging: { ...d.rigging, source: 'test', wingIncidenceDifferenceDeg: 0, finOffsetDeg: 0 },
   })),
 };
-const SPEED: Record<FlyingId, number> = { fokker_d7: 50, pzl_los: 70 };
+const SPEED: Record<Exclude<FlyingId, 'fa50'>, number> = {
+  albatros_b2: 40,
+  fokker_d7: 50,
+  pzl_los: 70,
+};
 const DEG = Math.PI / 180;
 const G = 9.80665;
 const ground = flatGround(0);

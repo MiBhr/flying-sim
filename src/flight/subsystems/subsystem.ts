@@ -21,11 +21,23 @@ export interface Load {
   readonly torque?: Vec3;
 }
 
+/** What the accelerometers and gyros of a flight control system measure. */
+export interface MeasuredMotion {
+  /** Acceleration less gravity, body frame, m/s². */
+  readonly specificForceBody: Vec3;
+  /** The world's vertical, body frame. */
+  readonly upBody: Vec3;
+  /** A wheel bears on the ground. */
+  readonly onGround: boolean;
+}
+
 export interface SubsystemContext {
   readonly cockpit: CockpitControls;
   readonly kinematics: BodyKinematics;
   readonly air: Air;
   readonly airspeedMs: number;
+  /** Of the step before; undefined in the trim solver. */
+  readonly motion?: MeasuredMotion | undefined;
   /** Outputs of the subsystems before this one in registry order. */
   readonly outputs: Readonly<Record<string, number>>;
 }

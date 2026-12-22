@@ -1,6 +1,7 @@
 // Layer 2 (spec §5.2, §7.7): the positions of the cockpit controls, moved by the commands at the
 // rates a hand moves them. An input the aircraft has no device for does nothing.
 
+import { isTurbofan } from './aircraft-data.js';
 import type { Airframe } from './airframe.js';
 import type { PilotCommands } from './commands.js';
 
@@ -27,6 +28,13 @@ export interface CockpitControls {
   /** Set on a ground start; released by the first brake command. Holds `brakes` at 1. */
   readonly parkingBrake: boolean;
   readonly gearLever: 'up' | 'down';
+  /** Airbrake switch, 0 in or 1 out; undefined without airbrakes. */
+  readonly airbrake?: number;
+  /**
+   * The throttle key was let go at the stop of full dry thrust, so the next press goes on into the
+   * afterburner (as lifting the lever over its stop does). Only with an afterburner.
+   */
+  readonly afterburnerGate?: boolean;
 }
 
 const DEFAULT_THROTTLE_RATE_PER_S = 0.5;
@@ -60,6 +68,8 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
   const n = airframe.data.engines.length;
   const air = start === 'air';
   return {
+    ...(airframe.airbrakes.length > 0 ? { airbrake: 0 } : {}),
+    ...(airframe.data.engines.some(isTurbofan) ? { afterburnerGate: false } : {}),
     stick: { pitch: 0, roll: 0 },
     stickHeld: { pitch: 0, roll: 0 },
     pedals: 0,
@@ -87,17 +97,55 @@ export function updateCockpit(
   const notches = data.flaps?.notchesDeg.length ?? 1;
   const toggleMagnetos = cmd.magnetosToggle;
   const parkingBrake = c.parkingBrake && cmd.brakes === 0;
+  const spring = data.linkages?.springCentred;
+  /** Where the keys move a control to; one with centring springs goes back when they are let go. */
+  const moved = (now: number, rate: number, keyRatePerS: number) => {
+    if (spring === undefined) {
+      return clamp(now + rate * keyRatePerS * dt, -1, 1);
+    }
+    const back = spring.returnRatePerS * dt;
+    if (rate === 0) {
+      return now - clamp(now, -back, back);
+    }
+    // against the key's direction the spring helps
+    const from = now * rate < 0 ? now - clamp(now, -back, back) : now;
+    return clamp(from + rate * spring.keyRatePerS * dt, -1, 1);
+  };
   const held = (now: number, rate: number) =>
-    cmd.stickCenter ? 0 : clamp(now + rate * STICK_KEY_RATE_PER_S * dt, -1, 1);
-  const pedalsHeld = cmd.pedalsCenter
-    ? 0
-    : clamp(c.pedalsHeld + cmd.yawKeys * PEDAL_KEY_RATE_PER_S * dt, -1, 1);
+    cmd.stickCenter ? 0 : moved(now, rate, STICK_KEY_RATE_PER_S);
+  const pedalsHeld = cmd.pedalsCenter ? 0 : moved(c.pedalsHeld, cmd.yawKeys, PEDAL_KEY_RATE_PER_S);
+  // the stop at full dry thrust: the lever halts there until its key is let go
+  const military = data.engines.find(isTurbofan)?.militaryLever;
+  const atStop = (t: number) => military !== undefined && Math.abs(t - military) < 1e-6;
+  const lever = (t: number) => {
+    if (cmd.throttleAbsolute) {
+      return clamp(cmd.throttle, 0, 1);
+    }
+    const to = clamp(t + cmd.throttle * throttleRate * dt, 0, 1);
+    if (military === undefined || c.afterburnerGate === true) {
+      return to;
+    }
+    return t <= military + 1e-9 && to > military ? military : to;
+  };
+  const throttle = c.throttle.map(lever);
   const pedalsTarget = clamp(pedalsHeld + cmd.yaw, -1, 1);
   const stickHeld = {
     pitch: held(c.stickHeld.pitch, cmd.pitchKeys),
     roll: held(c.stickHeld.roll, cmd.rollKeys),
   };
   return {
+    ...(c.airbrake === undefined
+      ? {}
+      : { airbrake: cmd.airbrakeToggle ? 1 - c.airbrake : c.airbrake }),
+    ...(c.afterburnerGate === undefined
+      ? {}
+      : {
+          // open once the key is let go at the stop; shut again below it
+          afterburnerGate:
+            throttle.some(atStop) && cmd.throttle <= 0
+              ? true
+              : c.afterburnerGate && throttle.some((t) => t > (military ?? 1) - 1e-6),
+        }),
     stick: {
       pitch: clamp(stickHeld.pitch + cmd.pitch, -1, 1),
       roll: clamp(stickHeld.roll + cmd.roll, -1, 1),
@@ -106,14 +154,13 @@ export function updateCockpit(
     pedals:
       c.pedals + clamp(pedalsTarget - c.pedals, -PEDAL_RATE_PER_S * dt, PEDAL_RATE_PER_S * dt),
     pedalsHeld,
-    throttle: c.throttle.map((t) =>
-      clamp(cmd.throttleAbsolute ? cmd.throttle : t + cmd.throttle * throttleRate * dt, 0, 1),
-    ),
-    rpmLever: c.rpmLever.map((r, i) =>
-      data.engines[i]?.prop.pitch === 'constant_speed'
+    throttle,
+    rpmLever: c.rpmLever.map((r, i) => {
+      const e = data.engines[i];
+      return e !== undefined && !isTurbofan(e) && e.prop.pitch === 'constant_speed'
         ? clamp(r + cmd.rpm * RPM_LEVER_RATE_PER_S * dt, 0, 1)
-        : r,
-    ),
+        : r;
+    }),
     magnetos: c.magnetos.map((m) => !cmd.engineStop && (toggleMagnetos ? !m : m)),
     starter: c.starter.map(() => cmd.engineStart),
     flapNotch: clamp(c.flapNotch + cmd.flaps, 0, notches - 1),

@@ -7,7 +7,7 @@ import type { PilotCommands } from './commands.js';
 import { parseAircraftFiles } from './load.js';
 import { collidersPath, modelPath, readPublicFile } from './test-files.test-helpers.js';
 
-async function airframeOf(id: 'fokker_d7' | 'pzl_los'): Promise<Airframe> {
+async function airframeOf(id: 'fokker_d7' | 'pzl_los' | 'fa50'): Promise<Airframe> {
   const files = parseAircraftFiles(
     await readPublicFile(modelPath(id)),
     await readPublicFile(collidersPath(id)),
@@ -21,6 +21,7 @@ async function airframeOf(id: 'fokker_d7' | 'pzl_los'): Promise<Airframe> {
 
 const D7 = await airframeOf('fokker_d7');
 const LOS = await airframeOf('pzl_los');
+const JET = await airframeOf('fa50');
 
 const IDLE: PilotCommands = {
   pitch: 0,
@@ -41,6 +42,7 @@ const IDLE: PilotCommands = {
   trim: 0,
   brakes: 0,
   gearToggle: false,
+  airbrakeToggle: false,
   reset: false,
 };
 
@@ -217,5 +219,55 @@ describe('stick keys', () => {
     expect(updateCockpit(held, { ...IDLE, pitch: -1 }, D7, DT).stick.pitch).toBe(-1);
     // released, the axis leaves only the held deflection
     expect(updateCockpit(held, IDLE, D7, DT).stick.pitch).toBeCloseTo(-0.2, 6);
+  });
+});
+
+describe('jet cockpit (fa50)', () => {
+  const DT = 1 / 60;
+  const run = (
+    c: ReturnType<typeof initialCockpit>,
+    cmd: Partial<PilotCommands>,
+    seconds: number,
+  ) => {
+    let s = c;
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      s = updateCockpit(s, { ...IDLE, ...cmd }, JET, DT);
+    }
+    return s;
+  };
+
+  it('the throttle stops at full dry thrust until its key is let go, then lights the burner', () => {
+    let c = run(initialCockpit(JET, 'air'), { throttle: 1 }, 5);
+    expect(c.throttle[0]).toBeCloseTo(0.8, 9);
+    c = run(c, {}, 0.1);
+    expect(c.throttle[0]).toBeCloseTo(0.8, 9);
+    c = run(c, { throttle: 1 }, 5);
+    expect(c.throttle[0]).toBe(1);
+    // back below the stop it holds again
+    c = run(c, { throttle: -1 }, 1);
+    expect(c.throttle[0]).toBeLessThan(0.8);
+    c = run(c, { throttle: 1 }, 5);
+    expect(c.throttle[0]).toBeCloseTo(0.8, 9);
+  });
+
+  it('stick and pedals spring back when their keys are let go', () => {
+    let c = run(initialCockpit(JET, 'air'), { pitchKeys: 1, rollKeys: -1, yawKeys: 1 }, 1);
+    expect(c.stick.pitch).toBeGreaterThan(0.9);
+    expect(c.stick.roll).toBeLessThan(-0.9);
+    c = run(c, {}, 1.5);
+    expect(c.stick.pitch).toBeCloseTo(0, 9);
+    expect(c.stick.roll).toBeCloseTo(0, 9);
+    expect(c.pedals).toBeCloseTo(0, 9);
+  });
+
+  it('the airbrake switch goes out and in; aircraft without airbrakes have none', () => {
+    let c = initialCockpit(JET, 'air');
+    expect(c.airbrake).toBe(0);
+    c = updateCockpit(c, { ...IDLE, airbrakeToggle: true }, JET, DT);
+    expect(c.airbrake).toBe(1);
+    c = updateCockpit(c, { ...IDLE, airbrakeToggle: true }, JET, DT);
+    expect(c.airbrake).toBe(0);
+    const d7 = updateCockpit(initialCockpit(D7, 'air'), { ...IDLE, airbrakeToggle: true }, D7, DT);
+    expect(d7.airbrake).toBeUndefined();
   });
 });

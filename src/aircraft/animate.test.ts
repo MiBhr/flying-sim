@@ -2,7 +2,7 @@ import { Object3D, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { loadFiles } from '../flight/airframes.test-helpers.js';
 import { EMPTY_OUTPUTS, type FlightOutputs } from '../flight/state.js';
-import { animateAircraft } from './animate.js';
+import { animateAircraft, animatedNodes } from './animate.js';
 
 const { fsim } = await loadFiles('fokker_d7');
 
@@ -52,5 +52,41 @@ describe('animateAircraft', () => {
     animateAircraft(nodes, { ...EMPTY_OUTPUTS, rpm: [100], shaftAngleRad: [0.7] }, fsim);
     const expected = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), engine.spinSign * 0.7);
     expect(nodes[engine.node]?.quaternion.angleTo(expected)).toBeLessThan(1e-6);
+  });
+});
+
+describe('animateAircraft, jet', async () => {
+  const jet = (await loadFiles('fa50')).fsim;
+  const lookup = new Map<string, Object3D>();
+  const nodes = animatedNodes((n) => {
+    const node = lookup.get(n) ?? new Object3D();
+    lookup.set(n, node);
+    return node;
+  }, jet);
+  const angle = (n: string) => 2 * Math.acos(Math.min(1, Math.abs(nodes[n]?.quaternion.w ?? 0)));
+  const DEG = Math.PI / 180;
+
+  it('gear up: legs folded, doors shut; down: legs out, doors open before them', () => {
+    animateAircraft(nodes, { ...EMPTY_OUTPUTS, gearExtension: 0 }, jet);
+    expect(angle('Gear_Door_Main_R')).toBeCloseTo(0, 6);
+    expect(angle('Gear_Nose')).toBeGreaterThan(80 * DEG);
+    animateAircraft(nodes, { ...EMPTY_OUTPUTS, gearExtension: 0.25 }, jet);
+    expect(angle('Gear_Door_Main_R')).toBeCloseTo(66 * DEG, 3);
+    expect(angle('Gear_Nose')).toBeGreaterThan(50 * DEG);
+    animateAircraft(nodes, { ...EMPTY_OUTPUTS, gearExtension: 1 }, jet);
+    expect(angle('Gear_Nose')).toBeCloseTo(0, 6);
+  });
+
+  it('the afterburner shows its flame, the nozzle opens, the nose wheel steers', () => {
+    animateAircraft(nodes, { ...EMPTY_OUTPUTS, afterburner: [0], nozzle: [0] }, jet);
+    expect(nodes.Afterburner_Flame_Mesh?.visible).toBe(false);
+    expect(angle('Nozzle_Petal_05')).toBeCloseTo(0, 6);
+    animateAircraft(nodes, { ...EMPTY_OUTPUTS, afterburner: [1], nozzle: [1], steerRad: 0.3 }, jet);
+    expect(nodes.Afterburner_Flame_Mesh?.visible).toBe(true);
+    expect(nodes.Afterburner_Flame_Mesh?.scale.z).toBeCloseTo(1, 9);
+    expect(angle('Nozzle_Petal_05')).toBeCloseTo(10.5 * DEG, 3);
+    // to the right: negative about the leg's upward axis
+    expect(nodes.Nose_Steer?.quaternion.x).toBeLessThan(0);
+    expect(angle('Nose_Steer')).toBeCloseTo(0.3, 6);
   });
 });

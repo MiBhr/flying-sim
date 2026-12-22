@@ -4,17 +4,20 @@
 import type { Airframe } from '../airframe.js';
 import type { EngineKind } from '../fsim.js';
 import { createLinkages } from './control-linkage.js';
+import { createFlightControl } from './flight-control.js';
 import { createGear } from './gear.js';
 import { createPistonEngine } from './piston-engine.js';
 import type { Subsystem } from './subsystem.js';
+import { createTurbofan } from './turbofan.js';
 
 type EngineFactory = (airframe: Airframe, index: number) => Subsystem<unknown>;
 
 const ENGINE_FACTORIES: Partial<Readonly<Record<EngineKind, EngineFactory>>> = {
   piston_prop: createPistonEngine,
+  turbofan_afterburning: createTurbofan,
 };
 
-/** Order: control linkages, engines (fsim order), landing gear. */
+/** Order: flight control system (fly-by-wire aircraft), control linkages, engines (fsim order), landing gear. */
 export function createSubsystems(airframe: Airframe): readonly Subsystem<unknown>[] {
   const engines = airframe.engines.map((e) => {
     const factory = ENGINE_FACTORIES[e.fsim.kind];
@@ -23,5 +26,6 @@ export function createSubsystems(airframe: Airframe): readonly Subsystem<unknown
     }
     return factory(airframe, e.index);
   });
-  return [...createLinkages(airframe), ...engines, createGear(airframe)];
+  const computer = airframe.data.flyByWire === undefined ? [] : [createFlightControl(airframe)];
+  return [...computer, ...createLinkages(airframe), ...engines, createGear(airframe)];
 }

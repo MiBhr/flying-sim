@@ -3,15 +3,19 @@ import { loadAirframe } from '../flight/airframes.test-helpers.js';
 import { initialState } from '../flight/model.js';
 import { GEAR_DOWN, GEAR_UP } from '../flight/subsystems/gear.js';
 import {
+  airbrakeReadout,
   altitudeReadout,
   brakesReadout,
   engineReadout,
   gearReadout,
+  jetThrottleText,
+  machReadout,
   speedReadout,
 } from './engine-readout.js';
 
 const d7 = await loadAirframe('fokker_d7');
 const los = await loadAirframe('pzl_los');
+const jet = await loadAirframe('fa50');
 
 describe('engineReadout', () => {
   it('a propeller or engine mount broken off: the engine reads BROKEN', () => {
@@ -27,12 +31,13 @@ describe('engineReadout', () => {
       {
         label: 'Engine 1',
         mode: 'OFF',
-        rpm: '0',
-        throttle: '0 %',
-        magnetos: 'OFF',
         starter: false,
-        thrust: '0 N',
-        propPitch: undefined,
+        rows: [
+          ['RPM', '0'],
+          ['Throttle', '0 %'],
+          ['Magnetos', 'OFF'],
+          ['Thrust', '0 N'],
+        ],
       },
     ]);
   });
@@ -55,11 +60,13 @@ describe('engineReadout', () => {
     const [row] = engineReadout(d7, state);
     expect(row).toMatchObject({
       mode: 'CRANKING',
-      rpm: '250',
-      throttle: '50 %',
-      magnetos: 'ON',
       starter: true,
-      thrust: '412 N',
+      rows: [
+        ['RPM', '250'],
+        ['Throttle', '50 %'],
+        ['Magnetos', 'ON'],
+        ['Thrust', '412 N'],
+      ],
     });
   });
 
@@ -67,7 +74,54 @@ describe('engineReadout', () => {
     const rows = engineReadout(los, initialState(los, 'air'));
     expect(rows.map((r) => r.label)).toEqual(['Engine 1', 'Engine 2']);
     expect(rows[0]?.mode).toBe('RUNNING');
-    expect(rows[0]?.propPitch).toMatch(/^\d\.\d\d m$/);
+    expect(new Map(rows[0]?.rows).get('Prop pitch')).toMatch(/^\d\.\d\d m$/);
+  });
+});
+
+describe('jet readouts', () => {
+  it('fa50: spool speed in per cent, afterburner, fuel left; no magnetos', () => {
+    const s = initialState(jet, 'air');
+    const engine = {
+      ...(s.subsystems.engine_1 as object),
+      mode: 'running',
+      speed: 1,
+      afterburner: 0.5,
+      thrustN: 65_400,
+      fuelUsedKg: 191,
+      fuelFlowKgS: 2,
+    };
+    const [row] = engineReadout(jet, {
+      ...s,
+      cockpit: { ...s.cockpit, throttle: [0.9] },
+      subsystems: { ...s.subsystems, engine_1: engine },
+    });
+    expect(row?.mode).toBe('RUNNING');
+    expect(row?.rows).toEqual([
+      ['RPM', '100 %'],
+      ['Throttle', 'AB 50 %'],
+      ['Afterburner', '50 %'],
+      ['Master', 'ON'],
+      ['Thrust', '65.4 kN'],
+      ['Fuel', '2000 kg'],
+      ['Fuel flow', '120 kg/min'],
+    ]);
+  });
+
+  it('throttle: share of dry thrust, MIL at the stop, afterburner above it', () => {
+    expect(jetThrottleText(0.4, 0.8)).toBe('50 %');
+    expect(jetThrottleText(0.8, 0.8)).toBe('MIL');
+    expect(jetThrottleText(1, 0.8)).toBe('AB 100 %');
+  });
+
+  it('Mach number and airbrakes only where the aircraft has them', () => {
+    const s = initialState(jet, 'air');
+    expect(machReadout(jet, { ...s.outputs, mach: 0.876, loadFactor: 4.04 })).toBe(
+      'M 0.88 · 4.0 g',
+    );
+    expect(machReadout(d7, initialState(d7, 'air').outputs)).toBeUndefined();
+    expect(airbrakeReadout(s.cockpit)).toBe('in');
+    expect(airbrakeReadout({ ...s.cockpit, airbrake: 1 })).toBe('OUT — T');
+    expect(airbrakeReadout(initialState(d7, 'air').cockpit)).toBeUndefined();
   });
 });
 

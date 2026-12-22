@@ -28,6 +28,7 @@ const STRIP: Strip = {
   liftSlope: 4.5,
   oswald: 0.8,
   aspectRatio: 6,
+  tanSweepHalf: 0,
   airfoil: { alpha0Rad: 0, clMax: 1.4, cd0: 0.01, stallWidthRad: 5 * DEG, cmAc: 0 },
   controls: [
     {

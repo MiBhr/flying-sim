@@ -61,6 +61,17 @@ describe('ground start', () => {
     expect(f.state().status.mode).toBe('on_ground');
   });
 
+  it('albatros_b2: engine started, full throttle, it leaves the ground within 250 m', async () => {
+    const f = await createHeadlessFlight('albatros_b2', 'ground', (t) => ({
+      pressed: t < 1 / 60 ? ['magnetos'] : [],
+      down: t < 4 ? ['engineStart'] : [],
+      axes: { throttle: t > 5 && t < 9 ? 1 : 0 },
+    }));
+    f.step(19);
+    expect(f.state().status.mode).toBe('flying');
+    expect(Math.abs(f.kinematics().position.z)).toBeLessThan(250);
+  });
+
   it('fokker_d7: magnetos on, starter held → engine running, propeller turning', async () => {
     const f = await createHeadlessFlight('fokker_d7', 'ground', (t) => ({
       pressed: t < 1 / 60 ? ['magnetos'] : [],

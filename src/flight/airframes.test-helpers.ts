@@ -7,7 +7,7 @@ import { buildAirframe } from './build.js';
 import { type LoadedAircraftFiles, parseAircraftFiles } from './load.js';
 import { collidersPath, modelPath, readPublicFile } from './test-files.test-helpers.js';
 
-export type FlyingId = 'fokker_d7' | 'pzl_los';
+export type FlyingId = 'albatros_b2' | 'fokker_d7' | 'pzl_los' | 'fa50';
 
 const files = new Map<string, LoadedAircraftFiles>();
 

@@ -55,6 +55,8 @@ export const INPUT_MAP: InputMap = {
       bindings: [{ control: 'keyboard/KeyB' }, { control: 'gamepad0/button6' }],
     },
     gear: { type: 'button', bindings: [{ control: 'keyboard/KeyG' }] },
+    // airbrakes out / in (aircraft that have them)
+    airbrake: { type: 'button', bindings: [{ control: 'keyboard/KeyT' }] },
     reset: { type: 'button', bindings: [{ control: 'keyboard/KeyR' }] },
     cameraNext: { type: 'button', bindings: [{ control: 'keyboard/KeyC' }] },
     // free and cockpit camera look: L / J (yaw), I / K (pitch); mouse drag with the primary button

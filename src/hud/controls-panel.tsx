@@ -6,6 +6,7 @@
 import { useFrameCallback, useWorld } from '@usf/ui';
 import type { Entity } from '@usf/world';
 import { type ReactNode, useState } from 'react';
+import { isTurbofan } from '../flight/aircraft-data.js';
 import type { Airframe } from '../flight/airframe.js';
 import { AircraftState } from '../flight/state.js';
 import { type ControlsView, controlsView } from './controls-view.js';
@@ -226,9 +227,10 @@ export function ControlsPanel({
 }): ReactNode {
   const world = useWorld();
   const trimmable = hasTrim(airframe);
+  const militaryLever = airframe.data.engines.find(isTurbofan)?.militaryLever;
   const read = (): ControlsView | undefined => {
     const state = world.get(craft, AircraftState);
-    return state === undefined ? undefined : controlsView(state.cockpit, trimmable);
+    return state === undefined ? undefined : controlsView(state.cockpit, trimmable, militaryLever);
   };
   const [view, setView] = useState(read);
   useFrameCallback(() => {

@@ -17,7 +17,16 @@ const DEFAULT_FLAP_RATE_DEG_S = 10;
 /** Share of the elevator travel a full trim input moves its neutral (assumed). */
 const TRIM_ELEVATOR_SHARE = 0.3;
 
-const KINDS: readonly ControlKind[] = ['aileron', 'elevator', 'rudder', 'flap', 'trim_tab'];
+const KINDS: readonly ControlKind[] = [
+  'aileron',
+  'elevator',
+  'rudder',
+  'flap',
+  'trim_tab',
+  'flaperon',
+  'leading_edge_flap',
+  'airbrake',
+];
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -29,7 +38,26 @@ function toRadians(c: FsimControl, command: number): number {
   return s >= 0 ? s * c.maxRad : -s * c.minRad;
 }
 
-function targetRad(c: FsimControl, cockpit: CockpitControls, airframe: Airframe): number {
+/** Target of a surface that the flight control system moves, from its commands. */
+function computedTargetRad(c: FsimControl, outputs: Readonly<Record<string, number>>): number {
+  const command = (name: string) => outputs[`command:${name}`] ?? 0;
+  const rad =
+    c.kind === 'flaperon'
+      ? // roll: right trailing edge up, left down for a right roll; droop: both down
+        command('droop') - command('roll') * c.commandSign
+      : command(c.kind);
+  return clamp(rad, c.minRad, c.maxRad);
+}
+
+function targetRad(
+  c: FsimControl,
+  cockpit: CockpitControls,
+  airframe: Airframe,
+  outputs: Readonly<Record<string, number>>,
+): number {
+  if (airframe.data.flyByWire !== undefined) {
+    return computedTargetRad(c, outputs);
+  }
   switch (c.kind) {
     case 'aileron':
       return toRadians(c, -cockpit.stick.roll * c.commandSign);
@@ -47,15 +75,21 @@ function targetRad(c: FsimControl, cockpit: CockpitControls, airframe: Airframe)
       const notch = airframe.data.flaps?.notchesDeg[cockpit.flapNotch] ?? 0;
       return clamp(notch * DEG, c.minRad, c.maxRad);
     }
+    default:
+      return c.restRad;
   }
 }
 
 function createLinkage(airframe: Airframe, kind: ControlKind): Subsystem<LinkageState> {
   const controls = airframe.controls.filter((c) => c.kind === kind);
+  const computed = airframe.data.flyByWire?.ratesDegS as
+    | Readonly<Partial<Record<ControlKind, number>>>
+    | undefined;
   const rateDegS =
-    kind === 'flap'
+    computed?.[kind] ??
+    (kind === 'flap'
       ? (airframe.data.linkages?.flapRateDegS ?? DEFAULT_FLAP_RATE_DEG_S)
-      : (airframe.data.linkages?.stickRateDegS ?? DEFAULT_STICK_RATE_DEG_S);
+      : (airframe.data.linkages?.stickRateDegS ?? DEFAULT_STICK_RATE_DEG_S));
   const rate = rateDegS * DEG;
   return {
     id: `linkage_${kind}`,
@@ -66,14 +100,18 @@ function createLinkage(airframe: Airframe, kind: ControlKind): Subsystem<Linkage
       deflectionsRad: Object.fromEntries(
         controls.map((c) => {
           const now = state.deflectionsRad[c.node] ?? c.restRad;
-          const step = clamp(targetRad(c, ctx.cockpit, airframe) - now, -rate * dt, rate * dt);
+          const step = clamp(
+            targetRad(c, ctx.cockpit, airframe, ctx.outputs) - now,
+            -rate * dt,
+            rate * dt,
+          );
           return [c.node, now + step];
         }),
       ),
     }),
     steady: (_state, ctx) => ({
       deflectionsRad: Object.fromEntries(
-        controls.map((c) => [c.node, targetRad(c, ctx.cockpit, airframe)]),
+        controls.map((c) => [c.node, targetRad(c, ctx.cockpit, airframe, ctx.outputs)]),
       ),
     }),
     outputs: (state) =>

@@ -10,6 +10,7 @@
 //   propeller  a blade's bending at full static thrust and torque (assumed: momentum theory).
 
 import { type Vec3, vec3Add } from '@usf/core';
+import { isTurbofan } from '../aircraft-data.js';
 import type { Airframe } from '../airframe.js';
 import { isa } from '../atmosphere.js';
 import { flatGround } from '../ground.js';
@@ -133,7 +134,12 @@ export function rootLoads(
 }
 
 /** The motion the step's loads give the aircraft. */
-export function motionOf(airframe: Airframe, k: Kinematics, loads: Loads): PartMotion {
+export function motionOf(
+  airframe: Airframe,
+  k: Kinematics,
+  loads: Loads,
+  massKg = airframe.massKg,
+): PartMotion {
   const alphaWorld = angularAccelerationWorld(
     airframe.inertiaBody,
     k.rotation,
@@ -142,10 +148,7 @@ export function motionOf(airframe: Airframe, k: Kinematics, loads: Loads): PartM
     loads.rotorMomentumWorld,
   );
   return {
-    specificForceBody: worldToBody(
-      k.rotation,
-      vec3Scale(loads.structuralForceWorld, 1 / airframe.massKg),
-    ),
+    specificForceBody: worldToBody(k.rotation, vec3Scale(loads.structuralForceWorld, 1 / massKg)),
     alphaBody: worldToBody(k.rotation, alphaWorld),
     omegaBody: worldToBody(k.rotation, k.angularVelocity),
   };
@@ -180,7 +183,7 @@ function loadsAt(airframe: Airframe, k: Kinematics, s: AircraftStateData) {
 function withDeflection(
   airframe: Airframe,
   s: AircraftStateData,
-  kind: 'aileron' | 'elevator' | 'rudder',
+  kind: 'aileron' | 'elevator' | 'rudder' | 'flaperon',
   stick: number,
 ): AircraftStateData {
   const id = `linkage_${kind}`;
@@ -234,7 +237,7 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
       ...kinematics,
       velocity: vec3Scale(kinematics.velocity, va / speed),
     };
-    for (const kind of ['aileron', 'elevator', 'rudder'] as const) {
+    for (const kind of ['aileron', 'elevator', 'rudder', 'flaperon'] as const) {
       if (!airframe.controls.some((c) => c.kind === kind)) {
         continue;
       }
@@ -311,7 +314,7 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
   const propRoots: RootLoad[] = model.parts.map(() => ({ forceN: ZERO, momentNm: ZERO }));
   for (const e of airframe.engines) {
     const pi = model.parts.findIndex((p) => p.kind === 'prop' && p.engineIndex === e.index);
-    if (pi < 0) {
+    if (pi < 0 || isTurbofan(e.data)) {
       continue;
     }
     const powerW = e.data.powerKw * 1000;

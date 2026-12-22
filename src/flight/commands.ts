@@ -39,6 +39,8 @@ export interface PilotCommands {
   /** [0, 1]. */
   readonly brakes: number;
   readonly gearToggle: boolean;
+  /** Airbrakes out or in (aircraft that have them). */
+  readonly airbrakeToggle: boolean;
   readonly reset: boolean;
 }
 
@@ -73,6 +75,7 @@ export function readCommands(input: InputReader): PilotCommands {
     trim: axis(input, 'trim'),
     brakes: input.isDown('brakes') ? 1 : 0,
     gearToggle: input.pressed('gear'),
+    airbrakeToggle: input.pressed('airbrake'),
     reset: input.pressed('reset'),
   };
 }

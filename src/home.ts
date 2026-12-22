@@ -1,50 +1,156 @@
-// The home field: Jelenia Góra (EPJG), its mapped grass runway 11/29. The runway is drawn, with the
-// taxiways, hangars and everything round it, from the map (USF terrain features); here are only the
-// two ends the aircraft starts from.
+// The fields the aircraft start from: Jelenia Góra (EPJG, mapped grass runway 11/29), Liberec
+// (LKLB, the Aeroklub Liberec's grass runway 16/34) and Malbork (EPMB, the fighter base with the
+// concrete runway 08/26). The runway is drawn, with the taxiways,
+// hangars and everything round it, from the map (USF terrain features); here are only the two ends
+// of each runway and where the aircraft starts. Which field a page flies from follows from its
+// aircraft (src/aircraft-select.ts), chosen once per page load like the aircraft itself.
 
 import type { GeoLocation } from '@usf/geo';
+import { type AircraftId, aircraftFromSearch } from './aircraft-select.js';
 
 interface Place {
   readonly latitudeDeg: number;
   readonly longitudeDeg: number;
 }
 
-/** Runway 11/29 as OpenStreetMap has it (way 915110864: grass, 50 m wide), read 2026-12-20. */
-export const HOME_RUNWAY: { readonly end29: Place; readonly end11: Place } = {
-  end29: { latitudeDeg: 50.8972079, longitudeDeg: 15.7905278 },
-  end11: { latitudeDeg: 50.9002491, longitudeDeg: 15.7801447 },
+export type FieldId = 'jelenia_gora' | 'liberec' | 'malbork';
+
+/** The runway's surface, for its drawing (src/runway-surface.tsx). */
+export interface RunwaySurface {
+  readonly kind: 'grass' | 'concrete';
+  /** As OpenStreetMap has it, m. */
+  readonly widthM: number;
+  /** Painted markings: the two designators, and how far in from the mapped ends the thresholds are, m. */
+  readonly markings?: { readonly start: string; readonly far: string; readonly insetM: number };
+}
+
+interface FieldSpec {
+  readonly label: string;
+  /** ICAO code, as the minimap names the field. */
+  readonly code: string;
+  /** The end of the runway the aircraft starts from, and the other end (take-off is towards it). */
+  readonly runway: { readonly start: Place; readonly far: Place };
+  readonly surface: RunwaySurface;
+  /** Published aerodrome elevation above sea level, m. */
+  readonly elevationM: number;
+}
+
+const FIELD_SPECS: Readonly<Record<FieldId, FieldSpec>> = {
+  // Runway 11/29 as OpenStreetMap has it (way 915110864: grass, 50 m wide), read 2026-12-20;
+  // starting from the end of runway 29, elevation 341 m.
+  jelenia_gora: {
+    label: 'Jelenia Góra',
+    code: 'EPJG',
+    runway: {
+      start: { latitudeDeg: 50.8972079, longitudeDeg: 15.7905278 },
+      far: { latitudeDeg: 50.9002491, longitudeDeg: 15.7801447 },
+    },
+    surface: { kind: 'grass', widthM: 50 },
+    elevationM: 341,
+  },
+  // The runway's centreline as OpenStreetMap has it (aeroway=runway, 894 m of the 1020 m × 50 m
+  // grass strip), read from the tileset 2026-12-20; starting from the south-east end, runway 34
+  // (take-off to the north-west, down the slope); ARP elevation 405 m (Czech VFR manual, LKLB).
+  liberec: {
+    label: 'Liberec',
+    code: 'LKLB',
+    runway: {
+      start: { latitudeDeg: 50.763414, longitudeDeg: 15.025717 },
+      far: { latitudeDeg: 50.770723, longitudeDeg: 15.020431 },
+    },
+    surface: { kind: 'grass', widthM: 50 },
+    elevationM: 405,
+  },
+  // Runway 08/26 of the 22nd Tactical Air Base as OpenStreetMap has it (aeroway=runway, concrete,
+  // the paved ends included), read 2026-12-22; starting from the east end, runway 26, into the
+  // prevailing west wind; elevation 6 m.
+  malbork: {
+    label: 'Malbork',
+    code: 'EPMB',
+    runway: {
+      start: { latitudeDeg: 54.0289204, longitudeDeg: 19.1564802 },
+      far: { latitudeDeg: 54.0242407, longitudeDeg: 19.1150924 },
+    },
+    // the runway proper is 2500 m of the mapped 2750 m; the paved ends are taken as equal (assumed)
+    surface: {
+      kind: 'concrete',
+      widthM: 60,
+      markings: { start: '26', far: '08', insetM: 125 },
+    },
+    elevationM: 6,
+  },
 };
 
-/** How far in from the end of runway 29 the aircraft starts, m. */
+/** How far in from the end of the runway the aircraft starts, m. */
 const START_IN_M = 30;
 
 const RAD = Math.PI / 180;
 
-/** East and north from runway 29's end to the other one, m (on the local sphere: exact to 0.5 %). */
-const ALONG = (() => {
-  const { end29, end11 } = HOME_RUNWAY;
+export interface Field {
+  readonly id: FieldId;
+  readonly label: string;
+  readonly code: string;
+  readonly runway: FieldSpec['runway'];
+  readonly surface: RunwaySurface;
+  readonly runwayLengthM: number;
+  /** Take-off direction, degrees clockwise from true north. */
+  readonly headingDeg: number;
+  /**
+   * The world's origin: on the runway's centreline, `START_IN_M` from its starting end, at the
+   * aerodrome's published elevation. Only the frame hangs on that elevation: the ground is
+   * wherever the terrain has it.
+   */
+  readonly location: GeoLocation;
+}
+
+function makeField(id: FieldId): Field {
+  const { label, code, runway, surface, elevationM } = FIELD_SPECS[id];
+  const { start, far } = runway;
+  // east and north from the starting end to the other one, m (on the local sphere: exact to 0.5 %)
+  const east =
+    (far.longitudeDeg - start.longitudeDeg) * 111_320 * Math.cos(start.latitudeDeg * RAD);
+  const north = (far.latitudeDeg - start.latitudeDeg) * 111_250;
+  const runwayLengthM = Math.hypot(east, north);
+  const t = START_IN_M / runwayLengthM;
   return {
-    east: (end11.longitudeDeg - end29.longitudeDeg) * 111_320 * Math.cos(end29.latitudeDeg * RAD),
-    north: (end11.latitudeDeg - end29.latitudeDeg) * 111_250,
+    id,
+    label,
+    code,
+    runway,
+    surface,
+    runwayLengthM,
+    headingDeg: (Math.atan2(east, north) / RAD + 360) % 360,
+    location: {
+      latitudeDeg: start.latitudeDeg + t * (far.latitudeDeg - start.latitudeDeg),
+      longitudeDeg: start.longitudeDeg + t * (far.longitudeDeg - start.longitudeDeg),
+      altitudeM: elevationM,
+    },
   };
-})();
+}
 
-export const HOME_RUNWAY_LENGTH_M = Math.hypot(ALONG.east, ALONG.north);
-
-/** Take-off direction on runway 29, degrees clockwise from true north. */
-export const HOME_HEADING_DEG = (Math.atan2(ALONG.east, ALONG.north) / RAD + 360) % 360;
+export const FIELDS: Readonly<Record<FieldId, Field>> = {
+  jelenia_gora: makeField('jelenia_gora'),
+  liberec: makeField('liberec'),
+  malbork: makeField('malbork'),
+};
 
 /**
- * The world's origin: on the runway's centreline, `START_IN_M` from the end of runway 29, at the
- * aerodrome's published elevation (341 m). Only the frame hangs on that elevation: the ground is
- * wherever the terrain has it.
+ * The field an aircraft starts from: the Albatros from Liberec, the FA-50 from Malbork, every other
+ * from Jelenia Góra.
  */
-export const FIELD_LOCATION: GeoLocation = (() => {
-  const { end29, end11 } = HOME_RUNWAY;
-  const t = START_IN_M / HOME_RUNWAY_LENGTH_M;
-  return {
-    latitudeDeg: end29.latitudeDeg + t * (end11.latitudeDeg - end29.latitudeDeg),
-    longitudeDeg: end29.longitudeDeg + t * (end11.longitudeDeg - end29.longitudeDeg),
-    altitudeM: 341,
-  };
-})();
+export function fieldOf(aircraft: AircraftId): FieldId {
+  switch (aircraft) {
+    case 'albatros_b2':
+      return 'liberec';
+    case 'fa50':
+      return 'malbork';
+    default:
+      return 'jelenia_gora';
+  }
+}
+
+/** The field of the page: from the aircraft named in its address (Jelenia Góra outside a page). */
+export const FIELD: Field = FIELDS[fieldOf(aircraftFromSearch(globalThis.location?.search ?? ''))];
+
+export const FIELD_LOCATION: GeoLocation = FIELD.location;
+export const HOME_HEADING_DEG = FIELD.headingDeg;

@@ -80,7 +80,8 @@ function build(base: Airframe, model: PartModel, broken: ReadonlySet<string>): D
   const stripPart: number[] = [];
   const strips = base.strips.flatMap((s, i) => {
     const pi = model.stripPart[i];
-    if (gone(pi)) {
+    const from = base.strips.findIndex((o) => o.surface === s.carriedFrom);
+    if (gone(pi) || (from >= 0 && gone(model.stripPart[from]))) {
       return [];
     }
     stripPart.push(pi as number);
@@ -123,6 +124,8 @@ function build(base: Airframe, model: PartModel, broken: ReadonlySet<string>): D
     bodyPart.push(pi as number);
     return [{ ...b, point: vec3Sub(b.point, d) }];
   });
+  const slenderBodies = base.slenderBodies.map((b) => ({ ...b, point: vec3Sub(b.point, d) }));
+  const airbrakes = base.airbrakes.map((b) => ({ ...b, point: vec3Sub(b.point, d) }));
   const engines = base.engines.map((e, i) => {
     const prop = model.parts.find((p) => p.kind === 'prop' && p.engineIndex === i);
     const off = gone(model.enginePart[i]) || (prop !== undefined && broken.has(prop.id));
@@ -158,6 +161,8 @@ function build(base: Airframe, model: PartModel, broken: ReadonlySet<string>): D
       inertiaBody: inertia,
       strips,
       bodies,
+      slenderBodies,
+      airbrakes,
       engines,
       legs,
       hull,

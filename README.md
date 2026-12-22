@@ -28,9 +28,9 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## How USF is used (USF Blueprint 2.9.0, OD-15)
 
-- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.10.2`).
+- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.12.0`).
 - `vendor/usf/packages/*` are part of this project's npm workspaces; the app depends on
-  `@usf/*` at the exact version (`0.10.2`).
+  `@usf/*` at the exact version (`0.12.0`).
 - No library build: the USF packages export TypeScript source, which Vite and `tsc` use directly.
 - The peer libraries (React, three.js, React Three Fiber) and the type packages use the exact
   versions pinned in USF's root `package.json`; `tsconfig.json` extends USF's strict base config.
@@ -52,6 +52,7 @@ In an existing clone without the submodule: `git submodule update --init`.
 | ← / → | rpm lever (constant-speed propellers) |
 | M, N (held), O | magnetos on / off, starter, stop the engines |
 | B | brakes (the first press releases the parking brake) |
+| T | airbrakes out / in (FA-50) |
 | G, Z / X, , / . | gear, flaps up / down, trim nose down / up (where fitted) |
 | R | reset (a whole aircraft again, debris cleared) |
 | gamepad left stick | stick, added to where the keys hold it |
@@ -65,23 +66,47 @@ In an existing clone without the submodule: `git submodule update --init`.
 | V | force and moment vectors: main (weight, total, airflow, moments) → every source from 3 % of the weight → off |
 | PgUp / PgDn | seat up / down, ±10 cm (cockpit camera) |
 
+### Flying the FA-50
+
+- Start: M (master switch), then N; the starter holds itself in and the engine is at idle after about
+  30 s. O or M shuts it down.
+- Throttle: ↑ stops at full dry thrust (MIL). Let go and press again to go on into the afterburner.
+- Side stick and pedals are spring-centred: they return when the keys are let go. The flight control
+  computer reads them as commands: stick back or forward asks for a load factor (+8 to −3 g), left or
+  right for a roll rate, the pedals for a sideslip. Hands off, the aircraft holds its flight path. It
+  keeps the angle of attack below about 25° and moves the leading-edge flaps and, with the gear down,
+  the flaperons by itself; there is no flap lever and no trim.
+- On the ground the pedals also steer the nose wheel, less the faster it rolls.
+- Take-off: B releases the parking brake, full afterburner, about a third of back stick from 280 km/h.
+- Fuel burns off and lightens the aircraft: 2191 kg last about 8 minutes at full afterburner low down.
+- The cockpit displays are live. The head-up display is conformal: its horizon and flight-path marker
+  lie on the real ones from the seat's middle position.
+
 ## Map
 
-The world is the real ground over 15–17° E, 50–52° N, drawn with USF terrain (`@usf/render/terrain`,
+The world is the real ground of two regions, 14–17° E, 50–52° N round Jelenia Góra and Liberec and
+18–21° E, 53–55° N round Malbork, drawn with USF terrain (`@usf/render/terrain`,
 `src/terrain.ts`), and the map data is its only source: nothing in it is invented or flattened.
 
 | What | Source |
 |---|---|
 | Heights | Copernicus GLO-30 |
 | Woods, fields, towns, water (about 10 m) | ESA WorldCover 2021 |
-| Roads, railways, rivers, lakes, runways, buildings, single trees and tree rows | OpenStreetMap (Dolnośląskie, Liberecký and Královéhradecký kraj) |
+| Roads, railways, rivers, lakes, runways, buildings, single trees and tree rows | OpenStreetMap (Dolnośląskie, Liberecký and Královéhradecký kraj; west of Liberecký kraj, 14–14.7° E, the ground and land cover are there but the map features are not); Pomorskie, Warmińsko-Mazurskie and Kujawsko-Pomorskie round Malbork |
 
 It is the present-day map. Most buildings have no height or roof shape in the source, and trees no
 size or species: those are defaults by kind. There are no trees in the woods yet (they are ground
-colour only), no bridges or embankments, and the world ends as a flat sea level at the region's edge,
-55 km west of the field.
+colour only), no bridges or embankments, and the world ends as a flat sea level at the region's edge
+(72 km west of Liberec, 126 km west of Jelenia Góra).
 
-The home field is Jelenia Góra (EPJG, 341 m above sea level). The Fokker D.VII starts on its wheels
+Every aircraft starts from a field (`src/home.ts`), the one of its model, chosen once per page load:
+the Albatros B.IIa from Liberec (LKLB, the Aeroklub Liberec's grass runway 16/34, 405 m above sea
+level), 30 m in from the south-east end of the mapped runway 34 (894 m of the 1020 m strip), lined up for take-off to
+335°, down the 0.8 % slope; the FA-50 from the fighter base at Malbork (EPMB, 6 m above sea level), 30 m
+in from the east end of the mapped concrete runway 08/26 (2750 m with its paved ends), lined up for
+take-off on runway 26, to 259°; all the others from Jelenia Góra, as follows.
+
+The home field of the others is Jelenia Góra (EPJG, 341 m above sea level). The Fokker D.VII starts on its wheels
 on the mapped grass runway 11/29 (803 m × 50 m), 30 m in from the end of runway 29, lined up for
 take-off to 295°; the runway follows the ground, up to 2 % steep. `?start=air` starts 1000 m above it on the
 same heading, `?aircraft=<id>` picks another aircraft. The flight model, the cameras and the air's density
@@ -95,6 +120,29 @@ tiles: land cover, roads, railways, rivers, buildings and runways, with a 1 km g
 edge, an arrow with the distance to the home field when it is out of view. Click it to change the scale
 (3 km, 8 km, 20 km across).
 
+### How it looks
+
+Where things are comes from the map; what their surface looks like close up does not, and is drawn
+by this app:
+
+- **Ground** (`src/surface-materials.ts`, `src/surface-textures.ts`): one muted colour for each
+  land-cover class and four seamless close-up textures, computed at start-up (about half a second),
+  so there are no image files.
+- **Home runway** (`src/runway-surface.tsx`): concrete slabs with painted markings at Malbork, mown
+  and worn grass at the other two fields. Assumed, not mapped: the layout of the markings (the
+  standard one of ICAO Annex 14), the paved ends at Malbork being 125 m each, and the taxiways and
+  aprons there being concrete, as OpenStreetMap does not name their surface. USF has one colour for
+  unnamed and grass aeroways, so the grass strips elsewhere in that region look like concrete too.
+- **Light** (`src/sky-environment.tsx`): the sky lights the shaded sides and is reflected in metal,
+  paint and glass; it follows the Sun's height.
+- **Shadows**: real ones in a 40 m box round the aircraft; trees outside it have soft drawn ones
+  (`src/tree-shadows.ts`). Buildings cast none outside the box.
+- **Resolution** (`src/adaptive-resolution.tsx`): on screens with more than one pixel per CSS pixel
+  it drops in steps while frames are slow, and never below one.
+
+To see what a part costs, leave it out with `?off=` and any of `clouds`, `shadows`, `terrain`,
+`trees`, `minimap`, `surfaces`, `reflections`, `adaptive`, separated by commas.
+
 ### Terrain tiles
 
 The tiles (97 MB, and 38 MB of map features) are not in git. Without them the page flies over synthetic
@@ -105,7 +153,7 @@ beside it:
 node ../usf/packages/terrain/scripts/terrain-data.mjs sources tools/terrain/jelenia-gora.json
 ```
 
-lists the six source files; put them in `../terrain-data/raw`, then (about 80 s):
+The command lists the source files; put them in `../terrain-data/raw`, then (about 80 s):
 
 ```bash
 node ../usf/packages/terrain/scripts/terrain-data.mjs generate tools/terrain/jelenia-gora.json
@@ -118,6 +166,16 @@ memory):
 ```bash
 node ../usf/packages/terrain/scripts/terrain-data.mjs features tools/terrain/jelenia-gora.json
 ```
+
+The region of Malbork has its own configuration, `tools/terrain/malbork.json`, and its own folder of
+tiles: run the same commands with it. Its sources are 6 Copernicus, 2 WorldCover and 3 OpenStreetMap
+files, 587 MB; the tiles take 156 MB, 42 MB of them map features (about 2 min for each command). A page
+uses the region of its aircraft.
+
+Aerial photographs of the ground (USF ADR 0022) are optional. A tileset gets them with the command
+`imagery` and the key `imagery` in its configuration (USF's `packages/terrain/README.md`). Where a tileset
+has them, the list **Ground** at the top of the page switches between `Photographs` and `Textures` while
+flying; places without a photograph keep the textures.
 
 ## Damage
 

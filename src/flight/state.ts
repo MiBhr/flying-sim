@@ -38,6 +38,13 @@ export interface FlightOutputs {
   readonly shaftAngleRad: readonly number[];
   readonly deflectionsRad: Readonly<Record<string, number>>;
   readonly gearExtension: number;
+  /** Per engine, [0, 1]: afterburner and opening of the variable nozzle (0 without one). */
+  readonly afterburner: readonly number[];
+  readonly nozzle: readonly number[];
+  /** Angle of the steered nose wheel, rad (+ right). */
+  readonly steerRad: number;
+  /** Load factor along body up, g. */
+  readonly loadFactor: number;
   readonly gearCompressionM: readonly number[];
   /** The step's loads by source, in a fixed order. */
   readonly loads: readonly LoadSource[];
@@ -93,6 +100,10 @@ export const EMPTY_OUTPUTS: FlightOutputs = {
   shaftAngleRad: [],
   deflectionsRad: {},
   gearExtension: 1,
+  afterburner: [],
+  nozzle: [],
+  steerRad: 0,
+  loadFactor: 1,
   gearCompressionM: [],
   loads: [],
 };
@@ -116,6 +127,7 @@ export const NO_COMMANDS: PilotCommands = {
   trim: 0,
   brakes: 0,
   gearToggle: false,
+  airbrakeToggle: false,
   reset: false,
 };
 

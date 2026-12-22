@@ -27,6 +27,7 @@ import {
   advance,
   type Contact,
   computeLoads,
+  currentMassKg,
   initialState,
   type Kinematics,
   type Loads,
@@ -267,7 +268,11 @@ export function createFlightSystem(o: {
       fuselage = undefined;
       const model = airframe.parts;
       if (model !== undefined && loads.partLoads !== undefined && fuselageUltimateN !== undefined) {
-        const roots = rootLoads(model, loads.partLoads, motionOf(airframe, k, loads));
+        const roots = rootLoads(
+          model,
+          loads.partLoads,
+          motionOf(airframe, k, loads, currentMassKg(airframe, next)),
+        );
         loadShare = model.parts
           .map((p, i) => {
             const r = roots[i];
@@ -328,7 +333,7 @@ export function createFlightSystem(o: {
         loads.rotorMomentumWorld,
         dt,
       );
-      body.mass = airframe.massKg;
+      body.mass = currentMassKg(airframe, next);
 
       // a still wreck sleeps (spec damage §5)
       const still =

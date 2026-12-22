@@ -68,3 +68,11 @@ describe('controlsView (stick seen from above: forward is up, right is right)', 
     expect(controlsView(COCKPIT, false).trimText).toBeUndefined();
   });
 });
+
+describe('jet throttle', () => {
+  it('reads MIL at the stop and the afterburner above it', () => {
+    expect(controlsView({ ...COCKPIT, throttle: [0.8] }, false, 0.8).throttleText).toBe('MIL');
+    expect(controlsView({ ...COCKPIT, throttle: [0.9] }, false, 0.8).throttleText).toBe('AB 50 %');
+    expect(controlsView({ ...COCKPIT, throttle: [0.9] }, false).throttleText).toBe('90 %');
+  });
+});

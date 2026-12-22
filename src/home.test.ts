@@ -1,22 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { FIELD_LOCATION, HOME_HEADING_DEG, HOME_RUNWAY, HOME_RUNWAY_LENGTH_M } from './home.js';
+import { AIRCRAFT } from './aircraft-select.js';
+import { FIELD, FIELD_LOCATION, FIELDS, fieldOf, HOME_HEADING_DEG } from './home.js';
 import { locationToWorld } from './terrain.js';
 
 describe('home runway 29 of Jelenia Góra, as mapped', () => {
+  const jg = FIELDS.jelenia_gora;
+
   it('about 800 m long, take-off to the west-north-west', () => {
-    expect(HOME_RUNWAY_LENGTH_M).toBeGreaterThan(780);
-    expect(HOME_RUNWAY_LENGTH_M).toBeLessThan(830);
+    expect(jg.runwayLengthM).toBeGreaterThan(780);
+    expect(jg.runwayLengthM).toBeLessThan(830);
     // the runway's number is its magnetic heading to 10°; the variation there is about 5° east
-    expect(HOME_HEADING_DEG).toBeGreaterThan(285);
-    expect(HOME_HEADING_DEG).toBeLessThan(300);
+    expect(jg.headingDeg).toBeGreaterThan(285);
+    expect(jg.headingDeg).toBeLessThan(300);
   });
 
   it('the world’s origin is on the centreline, 30 m in from the end of runway 29', () => {
-    const near = locationToWorld(HOME_RUNWAY.end29.latitudeDeg, HOME_RUNWAY.end29.longitudeDeg);
-    const far = locationToWorld(HOME_RUNWAY.end11.latitudeDeg, HOME_RUNWAY.end11.longitudeDeg);
+    const near = locationToWorld(jg.runway.start.latitudeDeg, jg.runway.start.longitudeDeg);
+    const far = locationToWorld(jg.runway.far.latitudeDeg, jg.runway.far.longitudeDeg);
     expect(Math.hypot(near.x, near.z)).toBeCloseTo(30, 0);
     const length = Math.hypot(far.x - near.x, far.z - near.z);
-    expect(length / HOME_RUNWAY_LENGTH_M).toBeCloseTo(1, 2);
+    expect(length / jg.runwayLengthM).toBeCloseTo(1, 2);
     // the origin's distance from the line between the ends
     expect(Math.abs(near.x * far.z - near.z * far.x) / length).toBeLessThan(0.05);
     // and the heading points along it
@@ -24,5 +27,57 @@ describe('home runway 29 of Jelenia Góra, as mapped', () => {
     expect(far.x * Math.cos(h) + far.z * Math.sin(h)).toBeLessThan(2);
     expect(far.x * Math.sin(h) - far.z * Math.cos(h)).toBeGreaterThan(740);
     expect(FIELD_LOCATION.altitudeM).toBe(341);
+  });
+});
+
+describe('Liberec (LKLB), runway 34 as mapped', () => {
+  const lb = FIELDS.liberec;
+
+  it('about 900 m of the 1020 m strip, take-off to the north-north-west', () => {
+    expect(lb.runwayLengthM).toBeGreaterThan(870);
+    expect(lb.runwayLengthM).toBeLessThan(920);
+    // runway 34: magnetic 340°, the variation there is about 5° east
+    expect(lb.headingDeg).toBeGreaterThan(330);
+    expect(lb.headingDeg).toBeLessThan(340);
+    expect(lb.location.altitudeM).toBe(405);
+  });
+
+  it('starts 30 m in from the south-east end, on the centreline', () => {
+    const { start, far } = lb.runway;
+    const t = 30 / lb.runwayLengthM;
+    expect(lb.location.latitudeDeg).toBeCloseTo(
+      start.latitudeDeg + t * (far.latitudeDeg - start.latitudeDeg),
+      9,
+    );
+    expect(lb.location.longitudeDeg).toBeCloseTo(
+      start.longitudeDeg + t * (far.longitudeDeg - start.longitudeDeg),
+      9,
+    );
+  });
+});
+
+describe('Malbork (EPMB), runway 26 as mapped', () => {
+  it('about 2750 m of concrete, take-off to the west', () => {
+    const mb = FIELDS.malbork;
+    expect(mb.runwayLengthM).toBeGreaterThan(2700);
+    expect(mb.runwayLengthM).toBeLessThan(2800);
+    // runway 26: magnetic 260° to 10°, the variation there is about 6° east
+    expect(mb.headingDeg).toBeGreaterThan(255);
+    expect(mb.headingDeg).toBeLessThan(270);
+    expect(mb.location.altitudeM).toBe(6);
+  });
+});
+
+describe('field of an aircraft', () => {
+  it('the Albatros starts from Liberec, the FA-50 from Malbork, the others from Jelenia Góra', () => {
+    expect(fieldOf('albatros_b2')).toBe('liberec');
+    expect(fieldOf('fa50')).toBe('malbork');
+    for (const a of AIRCRAFT.filter((x) => x.id !== 'albatros_b2' && x.id !== 'fa50')) {
+      expect(fieldOf(a.id)).toBe('jelenia_gora');
+    }
+  });
+
+  it('a page without an address flies from Jelenia Góra', () => {
+    expect(FIELD.id).toBe('jelenia_gora');
   });
 });

@@ -2,6 +2,7 @@
 // right to the right), where the stick keys hold it, the pedals, the throttles and the trim.
 
 import type { CockpitControls } from '../flight/cockpit.js';
+import { jetThrottleText } from './engine-readout.js';
 
 export interface Point {
   /** [−1, 1], +1 right. */
@@ -43,7 +44,12 @@ function above(s: { readonly pitch: number; readonly roll: number }): Point {
   return { x: s.roll, y: 0 - s.pitch };
 }
 
-export function controlsView(cockpit: CockpitControls, hasTrim: boolean): ControlsView {
+/** `militaryLever`: a jet's lever position of full dry thrust, afterburner above it. */
+export function controlsView(
+  cockpit: CockpitControls,
+  hasTrim: boolean,
+  militaryLever?: number,
+): ControlsView {
   const { stick, stickHeld } = cockpit;
   const apart =
     Math.abs(stick.pitch - stickHeld.pitch) > CENTRED ||
@@ -59,7 +65,13 @@ export function controlsView(cockpit: CockpitControls, hasTrim: boolean): Contro
     trim: hasTrim ? cockpit.trim : undefined,
     stickText: words.length === 0 ? 'centred' : words.join(' · '),
     pedalsText: share(cockpit.pedals, 'left', 'right') ?? 'centred',
-    throttleText: cockpit.throttle.map((t) => `${Math.round(t * 100)} %`).join(' · '),
+    throttleText: cockpit.throttle
+      .map((t) =>
+        militaryLever === undefined
+          ? `${Math.round(t * 100)} %`
+          : jetThrottleText(t, militaryLever),
+      )
+      .join(' · '),
     trimText: hasTrim ? (share(cockpit.trim, 'nose down', 'nose up') ?? 'neutral') : undefined,
   };
 }

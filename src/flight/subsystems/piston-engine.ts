@@ -3,6 +3,7 @@
 // so the propeller spins up on start, runs down after a stop and windmills in a dive.
 
 import type { Vec3 } from '@usf/core';
+import { type PistonEngineData, pistonData } from '../aircraft-data.js';
 import type { Airframe, EngineElement } from '../airframe.js';
 import { propellerForces } from '../elements/propeller.js';
 import { vec3Cross, vec3Dot, vec3Length, vec3Scale } from '../math.js';
@@ -38,7 +39,7 @@ function gaggFerrar(sigma: number): number {
   return Math.max(0, 1.132 * sigma - 0.132);
 }
 
-function altitudeFactor(engine: EngineElement, rho: number, rhoRated: number): number {
+function altitudeFactor(engine: PistonElement, rho: number, rhoRated: number): number {
   const law = engine.data.altitudeLaw;
   if (law === 'unsupercharged') {
     return gaggFerrar(rho / SEA_LEVEL_DENSITY);
@@ -52,15 +53,17 @@ function isaDensity(altitudeM: number): number {
   return SEA_LEVEL_DENSITY * (t / 288.15) ** 4.2559;
 }
 
-function engineOf(airframe: Airframe, index: number): EngineElement {
+type PistonElement = EngineElement & { readonly data: PistonEngineData };
+
+function engineOf(airframe: Airframe, index: number): PistonElement {
   const e = airframe.engines[index];
   if (e === undefined) {
     throw new Error(`piston engine: no engine ${index + 1}`);
   }
-  return e;
+  return { ...e, data: pistonData(e.data) };
 }
 
-function shaftInertia(e: EngineElement): number {
+function shaftInertia(e: PistonElement): number {
   return e.data.rotatingInertiaKgM2 + (e.data.rotary ? (e.data.engineInertiaKgM2 ?? 0) : 0);
 }
 

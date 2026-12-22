@@ -19,10 +19,14 @@
       #root {
         position: relative;
       }
-      .aircraft-picker {
+      .pickers {
         position: absolute;
         top: 8px;
         left: 8px;
+        display: flex;
+        gap: 8px;
+      }
+      .picker {
         padding: 4px 8px;
         border-radius: 4px;
         background: rgba(31, 33, 36, 0.7);
@@ -287,7 +291,7 @@
       .telemetry-panel .telemetry-damage {
         margin-top: 4px;
       }
-      .aircraft-picker select {
+      .picker select {
         font: inherit;
       }
       .credits {

@@ -1,6 +1,8 @@
 import { createSyntheticTileset } from '@usf/terrain';
 import { describe, expect, it } from 'vitest';
-import { chooseTerrainSource, TERRAIN_URL } from './terrain-source.js';
+import { FIELDS } from './home.js';
+import { createWorldTerrain } from './terrain.js';
+import { chooseTerrainSource, terrainUrl } from './terrain-source.js';
 
 const BASE = 'http://sim.test/';
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -19,12 +21,33 @@ describe('terrain source', () => {
       asked.push(url);
       return bytes(JSON.stringify(manifest));
     });
-    expect(asked).toEqual([`${BASE}${TERRAIN_URL}tileset.json`]);
+    expect(asked).toEqual([`${BASE}${terrainUrl()}tileset.json`]);
     expect(source.real).toBe(true);
-    expect(source.baseUrl).toBe(`${BASE}${TERRAIN_URL}`);
+    expect(source.baseUrl).toBe(`${BASE}${terrainUrl()}`);
     expect(source.tileset.bounds).toEqual(manifest.bounds);
     expect(source.credits).toEqual(['© someone']);
     expect(source.summary).toMatch(/Copernicus.*WorldCover/);
+    expect(source.summary).not.toMatch(/GUGiK/);
+  });
+
+  it('with photographs in the tileset: they are the surface, and their source is named', async () => {
+    const imagery = {
+      path: 'imagery/{level}/{x}/{y}.jpg',
+      tileSize: 512,
+      minLevel: 8,
+      areas: [{ bounds: manifest.bounds, maxLevel: 15 }],
+      coverage: 'imagery/coverage.usfg',
+      coverageBounds: manifest.bounds,
+    };
+    const layers = { ...manifest.layers, imagery };
+    const source = await chooseTerrainSource(BASE, async (url) =>
+      url.endsWith('.json') ? bytes(JSON.stringify({ ...manifest, layers })) : undefined,
+    );
+    expect(source.summary).toMatch(/GUGiK/);
+    const terrain = createWorldTerrain(source);
+    terrain.ready().catch(() => undefined);
+    expect(terrain.imagery).toBeDefined();
+    terrain.dispose();
   });
 
   it.each([
@@ -36,6 +59,29 @@ describe('terrain source', () => {
     expect(source.tileset.maxLevel).toBe(11);
     expect(source.summary).toMatch(/synthetic/i);
     expect(await source.fetchTile(`${source.baseUrl}height/0/1/0.usfg`)).toBeInstanceOf(Uint8Array);
+  });
+
+  it.each([
+    ['jelenia_gora', 'terrain/jelenia-gora/'],
+    ['liberec', 'terrain/jelenia-gora/'],
+    ['malbork', 'terrain/malbork/'],
+  ] as const)('%s: its own region, inside the synthetic relief too', async (field, url) => {
+    const asked: string[] = [];
+    const source = await chooseTerrainSource(
+      BASE,
+      async (u) => {
+        asked.push(u);
+        return undefined;
+      },
+      field,
+    );
+    expect(asked).toEqual([`${BASE}${url}tileset.json`]);
+    const { bounds } = source.tileset;
+    const { latitudeDeg, longitudeDeg } = FIELDS[field].location;
+    expect(latitudeDeg).toBeGreaterThan(bounds.southDeg + 1);
+    expect(latitudeDeg).toBeLessThan(bounds.northDeg - 1);
+    expect(longitudeDeg).toBeGreaterThan(bounds.westDeg + 1);
+    expect(longitudeDeg).toBeLessThan(bounds.eastDeg - 1);
   });
 
   it('a damaged manifest is an error, not a silent fallback', async () => {

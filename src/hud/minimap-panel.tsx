@@ -9,6 +9,7 @@ import type { Terrain } from '@usf/terrain';
 import { useFrameCallback, useWorld } from '@usf/ui';
 import { type Entity, LocalTransform } from '@usf/world';
 import { type ReactNode, useMemo, useRef } from 'react';
+import { FIELD } from '../home.js';
 import { createMapTiles } from './map-tile.js';
 import {
   edgeMarker,
@@ -36,7 +37,7 @@ const COLOURS = {
 };
 
 /** The home field: the world's origin is on its runway. */
-const HOME = { label: 'EPJG', x: 0, z: 0 };
+const HOME = { label: FIELD.code, x: 0, z: 0 };
 
 /** A small aircraft seen from above, nose up, about 18 px across. */
 function aircraftSymbol(ctx: CanvasRenderingContext2D): void {

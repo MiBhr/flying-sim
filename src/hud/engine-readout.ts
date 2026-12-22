@@ -1,23 +1,29 @@
 // What the engine panel shows, per engine, from the aircraft's state (pure: no rendering).
 
+import { isTurbofan } from '../flight/aircraft-data.js';
 import type { Airframe } from '../flight/airframe.js';
 import type { CockpitControls } from '../flight/cockpit.js';
 import { damagedAirframe } from '../flight/damage/damaged-airframe.js';
 import type { AircraftStateData, FlightOutputs } from '../flight/state.js';
 import { GEAR_DOWN, type GearState } from '../flight/subsystems/gear.js';
 import type { PistonEngineState } from '../flight/subsystems/piston-engine.js';
+import type { TurbofanState } from '../flight/subsystems/turbofan.js';
 
 export interface EngineRow {
   readonly label: string;
   /** BROKEN: its propeller or its mount broke off (damage model). */
   readonly mode: 'OFF' | 'CRANKING' | 'RUNNING' | 'BROKEN';
-  readonly rpm: string;
-  readonly throttle: string;
-  readonly magnetos: 'ON' | 'OFF';
   readonly starter: boolean;
-  readonly thrust: string;
-  /** Constant-speed propellers only. */
-  readonly propPitch: string | undefined;
+  /** Label and value, in the order they are shown. */
+  readonly rows: readonly (readonly [label: string, value: string])[];
+}
+
+/** What the throttle lever asks of a jet: a share of dry thrust, or a stage of afterburner. */
+export function jetThrottleText(lever: number, militaryLever: number): string {
+  if (lever > militaryLever + 1e-6) {
+    return `AB ${Math.round(((lever - militaryLever) / (1 - militaryLever)) * 100)} %`;
+  }
+  return lever > militaryLever - 1e-6 ? 'MIL' : `${Math.round((lever / militaryLever) * 100)} %`;
 }
 
 const RAD_S_TO_RPM = 60 / (2 * Math.PI);
@@ -25,8 +31,35 @@ const RAD_S_TO_RPM = 60 / (2 * Math.PI);
 export function engineReadout(airframe: Airframe, state: AircraftStateData): EngineRow[] {
   const damaged = damagedAirframe(airframe, new Set(state.damage.broken)).airframe;
   return airframe.engines.map((e, i) => {
-    const s = state.subsystems[`engine_${i + 1}`] as PistonEngineState | undefined;
-    const constantSpeed = e.data.prop.pitch === 'constant_speed';
+    const s = state.subsystems[`engine_${i + 1}`] as PistonEngineState | TurbofanState | undefined;
+    const lever = state.cockpit.throttle[i] ?? 0;
+    const master = state.cockpit.magnetos[i] === true ? 'ON' : 'OFF';
+    const thrust = Math.round(s?.thrustN ?? 0);
+    let rows: EngineRow['rows'];
+    if (isTurbofan(e.data)) {
+      const jet = s as TurbofanState | undefined;
+      const burning = jet?.afterburner ?? 0;
+      rows = [
+        ['RPM', `${Math.round((jet?.speed ?? 0) * 100)} %`],
+        ['Throttle', jetThrottleText(lever, e.data.militaryLever)],
+        ['Afterburner', burning > 0 ? `${Math.round(burning * 100)} %` : 'off'],
+        ['Master', master],
+        ['Thrust', `${(thrust / 1000).toFixed(1)} kN`],
+        ['Fuel', `${Math.round(e.data.fuelKg - (jet?.fuelUsedKg ?? 0))} kg`],
+        ['Fuel flow', `${Math.round((jet?.fuelFlowKgS ?? 0) * 60)} kg/min`],
+      ];
+    } else {
+      const piston = s as PistonEngineState | undefined;
+      rows = [
+        ['RPM', Math.round((piston?.shaftRadS ?? 0) * RAD_S_TO_RPM).toString()],
+        ['Throttle', `${Math.round(lever * 100)} %`],
+        ['Magnetos', master],
+        ['Thrust', `${thrust} N`],
+        ...(e.data.prop.pitch === 'constant_speed'
+          ? [['Prop pitch', `${(piston?.pitchM ?? 0).toFixed(2)} m`] as const]
+          : []),
+      ];
+    }
     return {
       label: `Engine ${i + 1}`,
       mode:
@@ -35,14 +68,22 @@ export function engineReadout(airframe: Airframe, state: AircraftStateData): Eng
           : s === undefined
             ? 'OFF'
             : (s.mode.toUpperCase() as EngineRow['mode']),
-      rpm: Math.round((s?.shaftRadS ?? 0) * RAD_S_TO_RPM).toString(),
-      throttle: `${Math.round((state.cockpit.throttle[i] ?? 0) * 100)} %`,
-      magnetos: state.cockpit.magnetos[i] === true ? 'ON' : 'OFF',
-      starter: state.cockpit.starter[i] === true,
-      thrust: `${Math.round(s?.thrustN ?? 0)} N`,
-      propPitch: constantSpeed ? `${(s?.pitchM ?? 0).toFixed(2)} m` : undefined,
+      starter: state.cockpit.starter[i] === true || (isTurbofan(e.data) && s?.mode === 'cranking'),
+      rows,
     };
   });
+}
+
+/** Mach number and load factor, shown where the airframe flies in compressible flow. */
+export function machReadout(airframe: Airframe, outputs: FlightOutputs): string | undefined {
+  return airframe.data.compressibility === undefined
+    ? undefined
+    : `M ${outputs.mach.toFixed(2)} · ${outputs.loadFactor.toFixed(1)} g`;
+}
+
+/** The airbrakes: out (with the key that shuts them) or in; undefined without them. */
+export function airbrakeReadout(cockpit: CockpitControls): string | undefined {
+  return cockpit.airbrake === undefined ? undefined : cockpit.airbrake > 0 ? 'OUT — T' : 'in';
 }
 
 /** Indicated airspeed, km/h. */

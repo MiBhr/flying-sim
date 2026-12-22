@@ -1,5 +1,6 @@
 // Moves the model's animated nodes from the flight model's outputs (spec §6.10): control
-// surfaces, propellers (blades or disc) and retracting gear. Rotations are set from each node's
+// surfaces, propellers (blades or disc), a jet's fan, nozzle and afterburner flame, and retracting
+// gear with its doors and nose-wheel steering. Rotations are set from each node's
 // rest pose, captured on first use, so repeated calls never accumulate.
 
 import { type Object3D, Quaternion, Vector3 } from 'three';
@@ -17,6 +18,11 @@ const AXES: Readonly<Record<string, Vector3>> = {
   Y: new Vector3(0, 1, 0),
   Z,
 };
+
+/** Share of the gear's travel in which its doors open, before the legs are far out. */
+const DOOR_TRAVEL = 0.25;
+/** Afterburner below which its flame is not shown. */
+const FLAME_MIN = 0.02;
 
 const restPose = new WeakMap<Object3D, Quaternion>();
 const turn = new Quaternion();
@@ -44,6 +50,17 @@ export function animateAircraft(
   }
   fsim.engines.forEach((e, i) => {
     rotate(nodes[e.node], Z, e.spinSign * (outputs.shaftAngleRad[i] ?? 0));
+    for (const petal of e.nozzle?.petals ?? []) {
+      const { axis, openRad } = e.nozzle ?? { axis: 'X', openRad: 0 };
+      rotate(nodes[petal], AXES[axis] ?? X, openRad * (outputs.nozzle[i] ?? 0));
+    }
+    const flame = e.flame === undefined ? undefined : nodes[`${e.flame}_Mesh`];
+    if (flame !== undefined) {
+      const burning = outputs.afterburner[i] ?? 0;
+      flame.visible = burning > FLAME_MIN;
+      // longer with every stage
+      flame.scale.z = 0.4 + 0.6 * burning;
+    }
     const prop = props[i];
     if (prop !== undefined) {
       prop.update(outputs.rpm[i] ?? 0);
@@ -67,6 +84,14 @@ export function animateAircraft(
     if (r !== undefined) {
       rotate(nodes[r.node], AXES[r.axis] ?? X, (1 - outputs.gearExtension) * r.retractedRad);
     }
+    for (const door of leg.doors) {
+      const open = Math.min(1, outputs.gearExtension / DOOR_TRAVEL);
+      rotate(nodes[door.node], AXES[door.axis] ?? X, open * door.maxRad);
+    }
+    if (leg.steer !== undefined) {
+      // the axis points up the leg: positive turns the wheel left
+      rotate(nodes[leg.steer.node], AXES[leg.steer.axis] ?? X, -outputs.steerRad);
+    }
   }
 }
 
@@ -77,8 +102,18 @@ export function animatedNodes(
 ): Readonly<Record<string, Object3D>> {
   const names = [
     ...fsim.controls.map((c) => c.node),
-    ...fsim.engines.flatMap((e) => [e.node, `${e.node}_Mesh`, ...(e.disc ? [e.disc] : [])]),
-    ...fsim.gear.legs.flatMap((l) => (l.retract ? [l.retract.node] : [])),
+    ...fsim.engines.flatMap((e) => [
+      e.node,
+      `${e.node}_Mesh`,
+      ...(e.disc ? [e.disc] : []),
+      ...(e.nozzle?.petals ?? []),
+      ...(e.flame ? [`${e.flame}_Mesh`] : []),
+    ]),
+    ...fsim.gear.legs.flatMap((l) => [
+      ...(l.retract ? [l.retract.node] : []),
+      ...l.doors.map((d) => d.node),
+      ...(l.steer ? [l.steer.node] : []),
+    ]),
   ];
   const out: Record<string, Object3D> = {};
   for (const n of names) {

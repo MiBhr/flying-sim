@@ -336,6 +336,9 @@ export function buildParts(
     ),
   );
   airframe.engines.forEach((e, i) => {
+    if (e.diameterM === 0) {
+      return; // a jet
+    }
     const id = `Prop_${i + 1}`;
     const nose = nosesFor[i];
     const existing = drafts.find((d) => d.id === id);
