@@ -168,7 +168,7 @@ describe('albatros_b2 model contract', () => {
       expect(['box', 'sphere', 'capsule'], n.name).toContain(data.shape);
     }
     expect(() => colliderFromExtras('COL_X_box', { shape: 'mesh' })).toThrow(/extras\.shape/);
-    const digest = await crypto.subtle.digest('SHA-256', colliders.bytes.slice().buffer);
+    const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(colliders.bytes).buffer);
     const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
     expect(parseFsim(rootExtras).colliders_sha256).toBe(hex);
   });
