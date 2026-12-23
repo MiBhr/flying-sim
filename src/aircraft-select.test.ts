@@ -16,6 +16,7 @@ describe('aircraft selection', () => {
       'bristol_f2b',
       'pzl_los',
       'fa50',
+      'f35',
     ]);
   });
 

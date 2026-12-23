@@ -69,10 +69,13 @@ describe('Malbork (EPMB), runway 26 as mapped', () => {
 });
 
 describe('field of an aircraft', () => {
-  it('the Albatros starts from Liberec, the FA-50 from Malbork, the others from Jelenia Góra', () => {
+  it('the Albatros starts from Liberec, the jets from Malbork, the others from Jelenia Góra', () => {
     expect(fieldOf('albatros_b2')).toBe('liberec');
     expect(fieldOf('fa50')).toBe('malbork');
-    for (const a of AIRCRAFT.filter((x) => x.id !== 'albatros_b2' && x.id !== 'fa50')) {
+    expect(fieldOf('f35')).toBe('malbork');
+    for (const a of AIRCRAFT.filter(
+      (x) => x.id !== 'albatros_b2' && x.id !== 'fa50' && x.id !== 'f35',
+    )) {
       expect(fieldOf(a.id)).toBe('jelenia_gora');
     }
   });

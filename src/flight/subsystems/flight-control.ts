@@ -20,6 +20,9 @@ export interface FlightControlState {
   readonly leadingEdgeRad: number;
   readonly droopRad: number;
   readonly airbrakeRad: number;
+  /** Speedbrake of an aircraft without panels: rudders outboard, flaperons up, rad. */
+  readonly brakeRudderRad: number;
+  readonly brakeFlaperonRad: number;
   readonly steerRad: number;
 }
 
@@ -42,6 +45,11 @@ const LOAD_FACTOR_BANDWIDTH = 2;
 const LOAD_FACTOR_GAIN_MAX = 4;
 /** Dynamic pressure above which the pedals ask for less sideslip, Pa: the fin's load stays. */
 const FULL_SIDESLIP_Q = 12_000;
+/** The same for the surfaces used as a speedbrake, which are used at higher airspeeds, Pa (assumed). */
+const FULL_SPEEDBRAKE_Q = 25_000;
+/** Time the law takes to bring those surfaces fully out or in, s (assumed): slow enough for the
+ * load factor to be held against the lift the flaperons take away. */
+const SPEEDBRAKE_TIME_S = 3;
 /** Rate at which the angle-of-attack limiter closes the distance to the limit, 1/s. */
 const ALPHA_LIMIT_GAIN = 1.8;
 /** Below this airspeed the gains and the load-factor law are those of it, m/s. */
@@ -62,6 +70,8 @@ function controlPower(
   kind: string,
   arm: (p: { x: number; z: number }) => number,
   inertia: number,
+  /** Share of the strip's force that acts about the axis. */
+  share: (normal: { x: number }) => number = () => 1,
 ): Power {
   let sum = 0;
   let aspectRatio = 1;
@@ -69,7 +79,7 @@ function controlPower(
   for (const s of airframe.strips) {
     for (const c of s.controls) {
       if (c.kind === kind) {
-        sum += s.liftSlope * s.areaM2 * c.tau * c.fraction * arm(s.point);
+        sum += s.liftSlope * s.areaM2 * c.tau * c.fraction * arm(s.point) * share(s.normal);
         aspectRatio = s.aspectRatio;
         tanSweepHalf = s.tanSweepHalf;
       }
@@ -96,7 +106,13 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
   const [ixx, , , , iyy, , , , izz] = airframe.inertiaBody;
   const pitch = controlPower(airframe, 'elevator', (p) => Math.abs(p.z), ixx);
   const roll = controlPower(airframe, 'flaperon', (p) => Math.abs(p.x), izz);
-  const yaw = controlPower(airframe, 'rudder', (p) => Math.abs(p.z), iyy);
+  const yaw = controlPower(
+    airframe,
+    'rudder',
+    (p) => Math.abs(p.z),
+    iyy,
+    (n) => n.x,
+  );
   // the wing's lift per ½ρV² and radian over the mass, and the fin's hold on the nose in a sideslip
   // less the forebody's push, over the inertia
   const wing = airframe.strips.filter((s) => s.kind === 'wing');
@@ -114,11 +130,33 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
   const weathercock =
     (airframe.strips
       .filter((s) => s.kind === 'stab_v')
-      .reduce((sum, s) => sum + s.liftSlope * s.areaM2 * s.point.z, 0) +
+      .reduce((sum, s) => sum + s.liftSlope * s.areaM2 * s.point.z * s.normal.x ** 2, 0) +
       airframe.slenderBodies
         .filter((b) => b.sideways)
         .reduce((sum, b) => sum + b.kp * b.areaM2 * b.point.z, 0)) /
     iyy;
+  // What the surfaces used as a speedbrake do besides braking, per radian and ½ρV²: lift, and the
+  // elevator angle that cancels their pitching moment. The law feeds both forward.
+  const brakeEffect = (kind: string, angle: (p: { x: number }) => number) => {
+    let up = 0;
+    let noseUp = 0;
+    for (const s of airframe.strips) {
+      for (const c of s.controls) {
+        if (c.kind === kind) {
+          const f = s.liftSlope * s.areaM2 * c.tau * c.fraction * angle(s.point) * s.normal.y;
+          up += f;
+          noseUp -= f * s.point.z;
+        }
+      }
+    }
+    const elevatorPerRad = noseUp / ixx / pitch.perQ;
+    // the elevator's own lift: its moment over its arm
+    const tail = airframe.strips.filter((s) => s.kind === 'stab_h');
+    const arm = tail.reduce((sum, s) => sum + s.point.z, 0) / Math.max(1, tail.length);
+    return { elevatorPerRad, alphaPerRad: -(up + noseUp / arm) / (lift.perQ * airframe.massKg) };
+  };
+  const brakeRudder = brakeEffect('rudder', (p) => -Math.sign(p.x));
+  const brakeFlaperon = brakeEffect('flaperon', () => -1);
   const elevator = travel(airframe, 'elevator');
   const flaperon = travel(airframe, 'flaperon');
   const rudder = travel(airframe, 'rudder');
@@ -137,6 +175,9 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
     const [full, out] = d.droopOutKmh;
     const down = ctx.cockpit.gearLever === 'down' ? clamp((out - ias) / (out - full), 0, 1) : 0;
     const [slow, fast] = d.steerFadeKmh;
+    const brake = ctx.cockpit.airbrake ?? 0;
+    // surfaces used as a brake: their load stays what it is at this dynamic pressure
+    const brakeShare = brake * Math.min(1, FULL_SPEEDBRAKE_Q / Math.max(q, 1));
     const steerShare = clamp((fast - ctx.airspeedMs * 3.6) / (fast - slow), 0.05, 1);
     return {
       alpha,
@@ -147,7 +188,9 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
         leading[1],
       ),
       droopRad: clamp(down * d.droopDeg * DEG, 0, flaperon[1]),
-      airbrakeRad: (ctx.cockpit.airbrake ?? 0) * airbrake[1],
+      airbrakeRad: brake * airbrake[1],
+      brakeRudderRad: brakeShare * (d.speedBrake?.rudderDeg ?? 0) * DEG,
+      brakeFlaperonRad: brakeShare * (d.speedBrake?.flaperonDeg ?? 0) * DEG,
       steerRad: ctx.cockpit.pedals * d.steerMaxDeg * DEG * steerShare,
     };
   };
@@ -163,10 +206,29 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       leadingEdgeRad: 0,
       droopRad: 0,
       airbrakeRad: 0,
+      brakeRudderRad: 0,
+      brakeFlaperonRad: 0,
       steerRad: 0,
     }),
     update: (s, ctx, dt) => {
-      const { alpha, q, ...scheduled } = schedules(ctx);
+      const { alpha, q, ...targets } = schedules(ctx);
+      const eased = (from: number, to: number, fullDeg: number) => {
+        const step = (fullDeg * DEG * dt) / SPEEDBRAKE_TIME_S;
+        return clamp(to, from - step, from + step);
+      };
+      const scheduled = {
+        ...targets,
+        brakeRudderRad: eased(
+          s.brakeRudderRad,
+          targets.brakeRudderRad,
+          d.speedBrake?.rudderDeg ?? 0,
+        ),
+        brakeFlaperonRad: eased(
+          s.brakeFlaperonRad,
+          targets.brakeFlaperonRad,
+          d.speedBrake?.flaperonDeg ?? 0,
+        ),
+      };
       const { stick, pedals } = ctx.cockpit;
       const motion = ctx.motion;
       if (motion === undefined || motion.onGround) {
@@ -205,7 +267,12 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       const rateMax = ALPHA_LIMIT_GAIN * (d.alphaMaxDeg * DEG - alpha) + turning;
       const rateMin = ALPHA_LIMIT_GAIN * (d.alphaMinDeg * DEG - alpha) + turning;
       const rate = ctx.kinematics.omegaBody.x;
-      const command = Math.min(rateMax, Math.max(rateMin, wanted));
+      // the angle of attack that makes up for the lift the speedbrake surfaces take, as they move
+      const makeUp =
+        ((scheduled.brakeRudderRad - s.brakeRudderRad) * brakeRudder.alphaPerRad +
+          (scheduled.brakeFlaperonRad - s.brakeFlaperonRad) * brakeFlaperon.alphaPerRad) /
+        dt;
+      const command = Math.min(rateMax, Math.max(rateMin, wanted + makeUp));
       const pitchError = command - rate;
       const pitchGain = PITCH_BANDWIDTH / power(pitch);
       const pitchTrimRad = clamp(
@@ -214,7 +281,10 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
         elevator[1],
       );
       const pitchRad = clamp(
-        pitchTrimRad - pitchGain * (pitchError - (1 - COMMAND_WEIGHT) * command),
+        pitchTrimRad -
+          pitchGain * (pitchError - (1 - COMMAND_WEIGHT) * command) +
+          scheduled.brakeRudderRad * brakeRudder.elevatorPerRad +
+          scheduled.brakeFlaperonRad * brakeFlaperon.elevatorPerRad,
         elevator[0],
         elevator[1],
       );
@@ -272,6 +342,8 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       'command:leading_edge_flap': s.leadingEdgeRad,
       'command:droop': s.droopRad,
       'command:airbrake': s.airbrakeRad,
+      'command:brake_rudder': s.brakeRudderRad,
+      'command:brake_flaperon': s.brakeFlaperonRad,
       steerRad: s.steerRad,
     }),
   };

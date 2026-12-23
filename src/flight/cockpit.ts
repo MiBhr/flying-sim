@@ -28,7 +28,7 @@ export interface CockpitControls {
   /** Set on a ground start; released by the first brake command. Holds `brakes` at 1. */
   readonly parkingBrake: boolean;
   readonly gearLever: 'up' | 'down';
-  /** Airbrake switch, 0 in or 1 out; undefined without airbrakes. */
+  /** Airbrake switch, 0 in or 1 out; undefined without airbrakes (panels or surfaces used as such). */
   readonly airbrake?: number;
   /**
    * The throttle key was let go at the stop of full dry thrust, so the next press goes on into the
@@ -68,7 +68,9 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
   const n = airframe.data.engines.length;
   const air = start === 'air';
   return {
-    ...(airframe.airbrakes.length > 0 ? { airbrake: 0 } : {}),
+    ...(airframe.airbrakes.length > 0 || airframe.data.flyByWire?.speedBrake !== undefined
+      ? { airbrake: 0 }
+      : {}),
     ...(airframe.data.engines.some(isTurbofan) ? { afterburnerGate: false } : {}),
     stick: { pitch: 0, roll: 0 },
     stickHeld: { pitch: 0, roll: 0 },

@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import * as albatros from './aircraft/albatros_b2/renderer.js';
 import * as bristol from './aircraft/bristol_f2b/renderer.js';
 import { createDebrisRenderer } from './aircraft/debris-renderer.js';
+import * as f35 from './aircraft/f35/renderer.js';
 import * as fa50 from './aircraft/fa50/renderer.js';
 import * as fokkerD7 from './aircraft/fokker_d7/renderer.js';
 import * as fokker from './aircraft/fokker_ev_stec/renderer.js';
@@ -58,6 +59,11 @@ const AIRCRAFT_MODULES: Readonly<Record<AircraftId, AircraftModule>> = {
     assetId: pzlLos.MODEL_ASSET_ID,
     asset: pzlLos.MODEL_ASSET,
     create: (hooks) => pzlLos.createPzlLosRenderer(hooks),
+  },
+  f35: {
+    assetId: f35.MODEL_ASSET_ID,
+    asset: f35.MODEL_ASSET,
+    create: (hooks) => f35.createF35Renderer(hooks),
   },
   fa50: {
     assetId: fa50.MODEL_ASSET_ID,

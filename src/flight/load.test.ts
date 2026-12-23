@@ -19,9 +19,9 @@ describe('parseAircraftFiles', () => {
   });
 
   // Spec §6.9: the hull export scaled the hull about its centre and overshot the airframe. The two
-  // Fokkers are re-exported with the face-offset fix; the others still carry the bug (flip each
+  // Fokkers and the F-35 are exported without that bug; the others still carry the bug (flip each
   // entry once its colliders are re-exported).
-  const REEXPORTED: readonly string[] = ['fokker_d7', 'fokker_ev_stec'];
+  const REEXPORTED: readonly string[] = ['f35', 'fokker_d7', 'fokker_ev_stec'];
   it.each(AIRCRAFT_IDS)('hull validation of %s matches its export state', async (id) => {
     const files = parseAircraftFiles(
       await readPublicFile(modelPath(id)),

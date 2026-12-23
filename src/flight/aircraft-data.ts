@@ -173,6 +173,11 @@ export interface FlyByWireData extends Sourced {
     readonly leading_edge_flap: number;
     readonly airbrake: number;
   };
+  /**
+   * For an aircraft without airbrake panels: the switch turns the rudders outboard against each
+   * other and raises the flaperons together, deg.
+   */
+  readonly speedBrake?: { readonly rudderDeg: number; readonly flaperonDeg: number };
 }
 
 interface PublishedBase extends Sourced {

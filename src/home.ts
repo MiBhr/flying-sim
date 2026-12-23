@@ -135,14 +135,15 @@ export const FIELDS: Readonly<Record<FieldId, Field>> = {
 };
 
 /**
- * The field an aircraft starts from: the Albatros from Liberec, the FA-50 from Malbork, every other
- * from Jelenia Góra.
+ * The field an aircraft starts from: the Albatros from Liberec, the FA-50 and the F-35A from
+ * Malbork, every other from Jelenia Góra.
  */
 export function fieldOf(aircraft: AircraftId): FieldId {
   switch (aircraft) {
     case 'albatros_b2':
       return 'liberec';
     case 'fa50':
+    case 'f35':
       return 'malbork';
     default:
       return 'jelenia_gora';

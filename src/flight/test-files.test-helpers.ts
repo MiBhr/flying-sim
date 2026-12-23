@@ -4,6 +4,7 @@
 export const AIRCRAFT_IDS = [
   'albatros_b2',
   'bristol_f2b',
+  'f35',
   'fokker_d7',
   'fokker_ev_stec',
   'pzl_los',

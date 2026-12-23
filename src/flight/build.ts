@@ -62,14 +62,22 @@ interface PanelGeometry {
   readonly tanSweepHalf: number;
 }
 
+/** A fin that leans to its side, one of a pair (`dihedral_deg` other than 90). */
+function isCanted(s: FsimSurface): boolean {
+  return s.kind === 'stab_v' && Math.abs(s.dihedralRad - Math.PI / 2) > 0.1 * DEG;
+}
+
 function panelGeometry(s: FsimSurface): PanelGeometry {
   const side = (Math.sign(s.ac.x) || 0) as -1 | 0 | 1;
   let outboard: Vec3;
   let baseNormal: Vec3;
   if (s.kind === 'stab_v') {
-    outboard = { x: 0, y: 1, z: 0 };
+    // a fin of a pair may lean outboard; dihedral 90° is upright
+    const g = isCanted(s) ? s.dihedralRad : Math.PI / 2;
+    const c = isCanted(s) ? side * Math.cos(g) : 0;
+    outboard = { x: c, y: Math.sin(g), z: 0 };
     // positive `trailing_edge_left` deflection pushes the fin's air left, the force right (+X)
-    baseNormal = { x: 1, y: 0, z: 0 };
+    baseNormal = { x: Math.sin(g), y: 0 - c, z: 0 };
   } else {
     if (side === 0) {
       throw new Error(
@@ -270,7 +278,7 @@ function buildStrips(
       stallWidthRad: af.stallWidthDeg * DEG,
       cmAc: af.cmAc,
     };
-    if (fsim.dimensions.wingAreaGrossM2 !== undefined && g.side !== 0) {
+    if (fsim.dimensions.wingAreaGrossM2 !== undefined && g.side !== 0 && !isCanted(s)) {
       const allMoving = controls.find((c) => c.kind === 'elevator' && c.chordRatio >= 1);
       strips.push(
         carryOver(s, g, allMoving, {

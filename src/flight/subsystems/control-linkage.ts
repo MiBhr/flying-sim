@@ -44,8 +44,11 @@ function computedTargetRad(c: FsimControl, outputs: Readonly<Record<string, numb
   const rad =
     c.kind === 'flaperon'
       ? // roll: right trailing edge up, left down for a right roll; droop: both down
-        command('droop') - command('roll') * c.commandSign
-      : command(c.kind);
+        command('droop') - command('brake_flaperon') - command('roll') * c.commandSign
+      : c.kind === 'rudder'
+        ? // speedbrake: each trailing edge outboard, right (negative) on the right side
+          command('rudder') - command('brake_rudder') * Math.sign(c.hinge[0].x)
+        : command(c.kind);
   return clamp(rad, c.minRad, c.maxRad);
 }
 
