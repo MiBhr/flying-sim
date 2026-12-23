@@ -36,6 +36,7 @@ import {
 import { cameraFloor, keepAboveGround } from './camera-floor.js';
 import { CAMERA_FAR, CAMERA_FOV, CameraLens } from './camera-lens.js';
 import { type CockpitCamera, createCockpitCamera } from './cockpit-camera.js';
+import { FineGroundPicker, switchedOff } from './fine-ground.js';
 import { buildAirframe } from './flight/build.js';
 import { createDebrisSystem } from './flight/damage/debris.js';
 import { fetchAircraftFiles } from './flight/load.js';
@@ -81,7 +82,7 @@ import { chooseTerrainSource } from './terrain-source.js';
 const aircraft = aircraftFromSearch(window.location.search);
 // Profiling switches (?off=clouds,shadows,terrain,trees,fine,minimap,
 // surfaces,reflections,adaptive): leave a part of the scene out to see what it costs.
-const OFF = new Set((new URLSearchParams(window.location.search).get('off') ?? '').split(','));
+const OFF = switchedOff(window.location.search);
 // The aircraft's model and the close-up textures of the ground.
 const ASSETS = { ...assetsFor(aircraft), ...(await createSurfaceAssets()) };
 /** The Sun's shadow map: a box round the aircraft (USF ADR 0017), 4 cm a texel. */
@@ -443,6 +444,7 @@ createRoot(container).render(
       <div className="pickers">
         <AircraftPicker current={aircraft} />
         {terrain.imagery !== undefined && <GroundPicker />}
+        {terrainSource.overlays.length > 0 && <FineGroundPicker />}
       </div>
       <StatusLine craft={scene.craft} />
       {airframe === undefined ? null : <EnginePanel airframe={airframe} craft={scene.craft} />}

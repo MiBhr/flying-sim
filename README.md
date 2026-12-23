@@ -216,6 +216,10 @@ Aerial photographs of the ground (USF ADR 0022) are optional. A tileset gets the
 has them, the list **Ground** at the top of the page switches between `Photographs` and `Textures` while
 flying; places without a photograph keep the textures.
 
+Where a tileset has fine ground (`inserts/`), the list **Terrain** beside it switches between `Detailed` and
+`Simple (faster)`. The wheels stand on that ground, so the page loads again and the flight starts anew; the choice
+stays in the address as `?off=fine`.
+
 ## Damage
 
 The airframe is made of parts (wings, tailplane, fin, engine mount, undercarriage, legs,
