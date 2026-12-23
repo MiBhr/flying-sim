@@ -3,6 +3,12 @@
 
 import { type ReactNode, useSyncExternalStore } from 'react';
 
+/**
+ * Aerial photographs are pale from the air they were taken through: that light is taken off and the
+ * colours are strengthened (USF ADR 0022 §14). Chosen by eye round Jelenia Góra, Bogatynia and Liberec.
+ */
+export const PHOTOGRAPH_COLOUR = { haze: 0.02, saturation: 1.3 };
+
 let photographs = true;
 const listeners = new Set<() => void>();
 
