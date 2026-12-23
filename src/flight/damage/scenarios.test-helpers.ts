@@ -132,6 +132,8 @@ export function rolling(speedMs: number): (airframe: Airframe) => StartSpec {
         cockpit: {
           ...air.state.cockpit,
           throttle: airframe.engines.map(() => 1),
+          // the propellers set for take-off: a two-position one is in coarse pitch in the air
+          rpmLever: g.state.cockpit.rpmLever,
           gearLever: 'down',
         },
         subsystems: { ...air.state.subsystems, gear: GEAR_DOWN },

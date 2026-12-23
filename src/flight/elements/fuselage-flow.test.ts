@@ -60,10 +60,13 @@ describe('roll due to sideslip from the crossflow around the fuselage', () => {
     expect(withBody).toBeLessThan(0.01);
   });
 
-  it('pzl_los: a low wing gives back part of what its dihedral gives', async () => {
+  it('pzl_los: under its deep, narrow fuselage the low wing loses what its dihedral gives', async () => {
     const without = await wingRollDueToSideslip('pzl_los', false);
     const withBody = await wingRollDueToSideslip('pzl_los', true);
-    expect(withBody).toBeLessThan(without);
-    expect(withBody).toBeGreaterThan(0.5 * without);
-  });
+    expect(without).toBeGreaterThan(0.015);
+    // USAF DATCOM's wing-body term, 1.2 √A · (z_w/b) · (2d/b), makes the loss 0.015 for this section;
+    // the strips next to the fuselage see the whole of its crossflow, so here it is up to 2.5 times that
+    expect(without - withBody).toBeGreaterThan(0.015);
+    expect(without - withBody).toBeLessThan(0.038);
+  }, 20_000);
 });

@@ -12,96 +12,146 @@ export const COLLIDERS_URL = `/models/${AIRCRAFT_ID}/${AIRCRAFT_ID}_colliders.gl
 
 /** Moving parts: an empty pivot `<Name>` (identity rest pose) with a child `<Name>_Mesh`. */
 export const PIVOT_NODES = [
-  'Aileron_L',
+  'Flap_Inner_R',
+  'Flap_Inner_L',
+  'Flap_Outer_R',
+  'Flap_Outer_L',
   'Aileron_R',
+  'Aileron_L',
+  'Elevator_R',
+  'Elevator_L',
+  'Trim_Elevator_L',
+  'Rudder_R',
+  'Trim_Rudder_R',
+  'Rudder_L',
+  'Trim_Rudder_L',
+  'Bomb_Door_L_0a',
+  'Bomb_Door_R_0a',
+  'Bomb_Door_L_0b',
+  'Bomb_Door_R_0b',
+  'Bomb_Door_L_1a',
+  'Bomb_Door_R_1a',
+  'Bomb_Door_L_1b',
+  'Bomb_Door_R_1b',
+  'Bomb_Door_L_2a',
+  'Bomb_Door_R_2a',
+  'Bomb_Door_L_2b',
+  'Bomb_Door_R_2b',
+  'Bomb_Door_L_3a',
+  'Bomb_Door_R_3a',
+  'Bomb_Door_L_3b',
+  'Bomb_Door_R_3b',
+  'Bomb_Door_L_4a',
+  'Bomb_Door_R_4a',
+  'Bomb_Door_L_4b',
+  'Bomb_Door_R_4b',
   'Slat_Inner_L',
   'Slat_Inner_R',
   'Slat_Outer_L',
   'Slat_Outer_R',
-  'Flap_Inner_L',
-  'Flap_Inner_R',
-  'Flap_Outer_L',
-  'Flap_Outer_R',
-  'Elevator_L',
-  'Elevator_R',
-  'Trim_Elevator_L',
-  'Trim_Elevator_R',
-  'Rudder_L',
-  'Rudder_R',
-  'Prop_1',
-  'Prop_2',
+  'Gear_Door_Leg_L',
+  'Gear_Door_Leg_R',
+  'Gear_Door_Front_L_In',
+  'Gear_Door_Front_R_In',
+  'Gear_Door_Front_L_Out',
+  'Gear_Door_Front_R_Out',
+  'Gear_Door_Rear_L_In',
+  'Gear_Door_Rear_R_In',
+  'Gear_Door_Rear_L_Out',
+  'Gear_Door_Rear_R_Out',
   'Gear_Main_L',
   'Gear_Main_R',
+  'Gear_Oleo_Main_L',
+  'Gear_Oleo_Main_R',
   'Wheel_Main_L',
   'Wheel_Main_R',
-  'Gear_Door_L_In',
-  'Gear_Door_L_Out',
-  'Gear_Door_R_In',
-  'Gear_Door_R_Out',
-  'Tail_Wheel_Fork',
-  'Wheel_Tail',
-  'Bomb_Door_Fwd_L',
-  'Bomb_Door_Fwd_R',
-  'Bomb_Door_Aft_L',
-  'Bomb_Door_Aft_R',
+  'Window_Nose',
+  'Canopy',
   'Gun_Nose',
-  'Gun_Upper',
-  'Gun_Lower',
+  'Gun_Dorsal',
+  'Gun_Ventral',
+  'Tab_Elevator_R',
+  'Prop_1',
+  'Prop_2',
+  'Tail_Skid',
+  'Instr_Vacuum_Needle',
+  'Instr_Boost_1_Needle',
+  'Instr_Boost_2_Needle',
+  'Instr_Tachometer_1_Needle',
+  'Instr_Tachometer_2_Needle',
+  'Instr_Engine_1_Oil_Temperature',
+  'Instr_Engine_1_Oil_Pressure',
+  'Instr_Engine_1_Fuel_Pressure',
+  'Instr_Engine_2_Oil_Temperature',
+  'Instr_Engine_2_Oil_Pressure',
+  'Instr_Engine_2_Fuel_Pressure',
+  'Instr_Air_Temperature_Needle',
+  'Instr_Clock_Hour',
+  'Instr_Clock_Minute',
+  'Instr_Airspeed_Needle',
+  'Instr_Variometer_Needle',
+  'Instr_Altimeter_Needle',
+  'Instr_Fuel_Needle',
+  'Instr_Flaps_Needle',
+  'Instr_Gyro_Card',
+  'Instr_Horizon_Bank',
+  'Instr_Horizon_Bar',
+  'Instr_Turn_Needle',
+  'Instr_Turn_Ball',
+  'Instr_Clinometer_Column',
+  'Sw_Ignition_1',
+  'Sw_Ignition_2',
+  'Sw_Starter_1',
+  'Sw_Starter_2',
+  'Sw_Nav_Lights',
+  'Sw_Landing_Light',
+  'Sw_Pitot_Heat',
+  'Sw_Panel_Light',
   'Ctl_Yoke',
   'Ctl_Yoke_Wheel',
   'Ctl_Rudder_Pedals',
   'Ctl_Throttle_1',
   'Ctl_Throttle_2',
-  'Ctl_Pitch_1',
-  'Ctl_Pitch_2',
-  'Ctl_Trim_Elevator',
-  'Ctl_Flaps',
+  'Ctl_Mixture_1',
+  'Ctl_Mixture_2',
+  'Ctl_Prop_1',
+  'Ctl_Prop_2',
   'Ctl_Gear',
+  'Ctl_Flaps',
+  'Ctl_Trim_Elevator',
+  'Ctl_Trim_Rudder',
+  'Ctl_Parking_Brake',
+  'Ctl_Throttle_Nose_1',
+  'Ctl_Throttle_Nose_2',
+  'Ctl_Bomb_Doors',
   'Ctl_Bomb_Release',
-  'Sw_Magneto_1',
-  'Sw_Magneto_2',
-  'Sw_Nav_Lights',
-  'Instr_ASI_Needle',
-  'Instr_Altimeter_Needle',
-  'Instr_VSI_Needle',
-  'Instr_Turn_Needle',
-  'Instr_Compass_Card',
-  'Instr_RPM_1_Needle',
-  'Instr_RPM_2_Needle',
-  'Instr_Boost_1_Needle',
-  'Instr_Boost_2_Needle',
-  'Instr_OilTemp_1_Needle',
-  'Instr_OilTemp_2_Needle',
-  'Instr_Fuel_Needle',
-  'Instr_ASI_Commander_Needle',
-  'Instr_Altimeter_Commander_Needle',
 ] as const;
 
 /** Reference points (empties). `Pt_Eye` is the pilot; the other crew have their own eyes. */
 export const POINT_NODES = [
-  'Pt_Eye',
-  'Pt_Eye_Commander',
-  'Pt_Eye_Gunner',
-  'Pt_Eye_Radio',
-  'Pt_Head_Pivot',
+  'Pt_Gear_Contact_Main_L',
+  'Pt_Gear_Contact_Main_R',
   'Pt_Hand_L',
   'Pt_Hand_R',
+  'Pt_Cam_Wing_L',
+  'Pt_Cam_Wing_R',
   'Pt_Thrust_1',
-  'Pt_Thrust_2',
   'Pt_Exhaust_1',
+  'Pt_Thrust_2',
   'Pt_Exhaust_2',
+  'Pt_Gear_Contact_Tail',
+  'Pt_Eye',
+  'Pt_Eye_Nose',
+  'Pt_Eye_Dorsal',
+  'Pt_Eye_Ventral',
+  'Pt_Head_Pivot',
+  'Pt_Pitot',
+  'Pt_Landing_Light',
+  'Pt_Cam_Chase',
+  'Pt_Cam_Tail',
   'Pt_AC_Wing',
   'Pt_AC_Stab_H',
   'Pt_AC_Stab_V',
-  'Pt_Gear_Contact_Main_L',
-  'Pt_Gear_Contact_Main_R',
-  'Pt_Gear_Contact_Tail',
-  'Pt_Cam_Chase',
-  'Pt_Cam_Tail',
-  'Pt_Cam_Wing_L',
-  'Pt_Cam_Wing_R',
-  'Pt_Landing_Light',
-  'Pt_Pitot',
 ] as const;
 
 /** Groups and other nodes the application addresses by name. */
@@ -113,6 +163,9 @@ export const OTHER_NODES = [
   'Cockpit_LOD1',
   'Prop_1_Disc',
   'Prop_2_Disc',
+  'Lamp_Gear_L',
+  'Lamp_Gear_R',
+  'Lamp_Bomb_Doors',
 ] as const;
 
 export const REQUIRED_NODES = [...OTHER_NODES, ...PIVOT_NODES, ...POINT_NODES] as const;
@@ -126,7 +179,7 @@ export interface Xyz {
 
 export interface FsimControl {
   readonly node: string;
-  readonly kind: 'aileron' | 'flap' | 'elevator' | 'trim_tab' | 'rudder';
+  readonly kind: 'aileron' | 'flap' | 'elevator' | 'rudder' | 'trim_tab' | 'rudder_tab';
   readonly axis: 'X';
   readonly positive: string;
   readonly command_sign: number;
@@ -145,6 +198,23 @@ export interface FsimSurface {
   readonly span_m: number;
   readonly mac_m: number;
   readonly ac_m: Xyz;
+}
+
+/**
+ * A moving part of a cockpit instrument: at `value` of `quantity` it stands at `angle_deg` about
+ * `axis` or, with `travel`, `offset_m` along it (linear between).
+ */
+export interface FsimInstrument {
+  readonly node: string;
+  readonly quantity: string;
+  readonly axis: 'Y' | 'Z';
+  readonly travel?: boolean;
+  readonly wraps: boolean;
+  readonly scale: readonly {
+    readonly value: number;
+    readonly angle_deg?: number;
+    readonly offset_m?: number;
+  }[];
 }
 
 /** The parts of `extras.fsim` this loader checks; the rest of the document is passed through. */
@@ -171,6 +241,7 @@ export interface Fsim {
   >;
   readonly surfaces: readonly FsimSurface[];
   readonly controls: readonly FsimControl[];
+  readonly cockpit: { readonly instruments: readonly FsimInstrument[] };
   readonly colliders_file: string;
   readonly colliders_sha256: string;
   readonly [key: string]: unknown;
@@ -262,6 +333,9 @@ export function parseFsim(rootExtras: unknown): Fsim {
     if (!Array.isArray(doc[key])) {
       throw new Error(`${AIRCRAFT_ID}: fsim.${key} is missing`);
     }
+  }
+  if (!isRecord(doc.cockpit) || !Array.isArray(doc.cockpit.instruments)) {
+    throw new Error(`${AIRCRAFT_ID}: fsim.cockpit.instruments is missing`);
   }
   for (const key of ['colliders_file', 'colliders_sha256']) {
     if (typeof doc[key] !== 'string') {

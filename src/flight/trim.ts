@@ -2,6 +2,7 @@
 // on `computeLoads` with every subsystem at its steady state and the downwash at its steady value.
 
 import { quatFromAxisAngle, type Vec3 } from '@usf/core';
+import { isTurbofan } from './aircraft-data.js';
 import type { Airframe } from './airframe.js';
 import { isa } from './atmosphere.js';
 import type { CockpitControls } from './cockpit.js';
@@ -35,6 +36,8 @@ interface Setup {
   readonly massKg: number;
   readonly flapsRad: number;
   readonly gearDown: boolean;
+  /** Position of the propeller levers; the airborne start's without it. */
+  readonly rpmLever?: number;
 }
 
 export interface TrimResult {
@@ -121,6 +124,9 @@ function evaluate(airframe: Airframe, c: Condition, setup: Setup): Evaluation {
     throttle: new Array<number>(engines).fill(c.throttle),
     magnetos: new Array<boolean>(engines).fill(true),
     trim: c.trim,
+    ...(setup.rpmLever === undefined
+      ? {}
+      : { rpmLever: new Array<number>(engines).fill(setup.rpmLever) }),
     flapNotch: nearestNotch(airframe, setup.flapsRad),
     gearLever: setup.gearDown ? 'down' : 'up',
   };
@@ -308,16 +314,37 @@ export function solveLevelFlight(
   return result(airframe, solve(airframe, guess(airframe, o.speedMs), unknowns, setup));
 }
 
-/** Steady climb at full throttle and `speedMs`, stick free to hold the speed. */
+/**
+ * Steady climb at `throttle` (default full) and `speedMs`, stick free to hold the speed; with two-position
+ * propellers in the pitch that climbs better.
+ */
 export function solveClimb(
   airframe: Airframe,
-  o: { readonly altitudeM: number; readonly massKg: number; readonly speedMs: number },
+  o: {
+    readonly altitudeM: number;
+    readonly massKg: number;
+    readonly speedMs: number;
+    readonly throttle?: number;
+  },
   gearDown = !airframe.fsim.gear.retractable,
 ): { rocMs: number; converged: boolean } {
   const setup = { altitudeM: o.altitudeM, massKg: o.massKg, flapsRad: 0, gearDown };
-  const start = { ...guess(airframe, o.speedMs), throttle: 1, gammaRad: 0.05, pitchRad: 0.1 };
-  const s = solve(airframe, start, ['pitchRad', 'gammaRad', 'stickPitch'], setup);
-  return { rocMs: s.c.speedMs * Math.sin(s.c.gammaRad), converged: s.converged };
+  const start = {
+    ...guess(airframe, o.speedMs),
+    throttle: o.throttle ?? 1,
+    gammaRad: 0.05,
+    pitchRad: 0.1,
+  };
+  const climb = (at: Setup) => {
+    const s = solve(airframe, start, ['pitchRad', 'gammaRad', 'stickPitch'], at);
+    return { rocMs: s.c.speedMs * Math.sin(s.c.gammaRad), converged: s.converged };
+  };
+  if (!airframe.data.engines.some((e) => !isTurbofan(e) && e.prop.pitch === 'two_position')) {
+    return climb(setup);
+  }
+  const fine = climb({ ...setup, rpmLever: 1 });
+  const coarse = climb({ ...setup, rpmLever: 0 });
+  return coarse.converged && (!fine.converged || coarse.rocMs > fine.rocMs) ? coarse : fine;
 }
 
 /** Level flight at full throttle on the high-speed branch, m/s; NaN when no trim converges. */

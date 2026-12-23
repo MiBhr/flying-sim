@@ -17,7 +17,10 @@ export interface CockpitControls {
   readonly pedalsHeld: number;
   /** Per engine, [0, 1]. */
   readonly throttle: readonly number[];
-  /** Per engine, [0, 1]; 1 = highest rpm. Moves only on constant-speed propellers. */
+  /**
+   * Per engine, [0, 1]; 1 = highest rpm. Moves only where the pilot sets the propeller: the
+   * governor of a constant-speed one, or fine (1) and coarse (0) pitch of a two-position one.
+   */
   readonly rpmLever: readonly number[];
   readonly magnetos: readonly boolean[];
   readonly starter: readonly boolean[];
@@ -104,7 +107,10 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
     pedals: 0,
     pedalsHeld: 0,
     throttle: new Array<number>(n).fill(0),
-    rpmLever: new Array<number>(n).fill(1),
+    // a two-position propeller flies in coarse pitch; fine is for the take-off
+    rpmLever: airframe.data.engines.map((e) =>
+      air && !isTurbofan(e) && e.prop.pitch === 'two_position' ? 0 : 1,
+    ),
     magnetos: new Array<boolean>(n).fill(air),
     starter: new Array<boolean>(n).fill(false),
     flapNotch: 0,
@@ -201,7 +207,7 @@ export function updateCockpit(
     throttle,
     rpmLever: c.rpmLever.map((r, i) => {
       const e = data.engines[i];
-      return e !== undefined && !isTurbofan(e) && e.prop.pitch === 'constant_speed'
+      return e !== undefined && !isTurbofan(e) && e.prop.pitch !== 'fixed'
         ? clamp(r + cmd.rpm * RPM_LEVER_RATE_PER_S * dt, 0, 1)
         : r;
     }),

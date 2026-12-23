@@ -127,12 +127,42 @@ describe('piston engine running', () => {
     expect(Number.isFinite(s.shaftAngleRad)).toBe(true);
   });
 
-  it('pzl_los constant-speed: lever at 2250 rpm, 80 m/s, full throttle → within 2 %', () => {
-    const e = engineOf(LOS);
-    const c = { ...initialCockpit(LOS, 'air'), throttle: [1, 1], rpmLever: [1, 1] };
-    const running: PistonEngineState = { ...e.init(LOS), mode: 'running', shaftRadS: 200 };
+  it('b25 constant-speed: lever right forward, 80 m/s, full throttle → rated rpm within 2 %', async () => {
+    const b25 = await loadAirframe('b25');
+    const { rpmRated } = pistonData(b25.data.engines[0] as PistonEngineData);
+    const e = engineOf(b25);
+    const c = { ...initialCockpit(b25, 'air'), throttle: [1, 1], rpmLever: [1, 1] };
+    const running: PistonEngineState = { ...e.init(b25), mode: 'running', shaftRadS: 120 };
     const s = run(e, running, context(c, 80), 10);
-    expect(Math.abs(s.shaftRadS * RPM - 2250) / 2250).toBeLessThan(0.02);
+    expect(Math.abs(s.shaftRadS * RPM - rpmRated) / rpmRated).toBeLessThan(0.02);
+  });
+
+  it('pzl_los two-position: the blades go to the setting of the lever at 5°/s and stay there', () => {
+    const e = engineOf(LOS);
+    const prop = pistonData(LOS.data.engines[0] as PistonEngineData).prop;
+    if (prop.pitch !== 'two_position') {
+      throw new Error(prop.pitch);
+    }
+    const air = { ...initialCockpit(LOS, 'air'), throttle: [1, 1] };
+    const coarse = run(
+      e,
+      { ...e.init(LOS), mode: 'running', shaftRadS: 110 },
+      context(air, 80),
+      10,
+    );
+    expect(coarse.pitchM).toBe(prop.coarsePitchM);
+    const toFine = context({ ...air, rpmLever: [1, 1] }, 80);
+    const turning = run(e, coarse, toFine, 0.5);
+    expect(turning.pitchM).toBeLessThan(prop.coarsePitchM);
+    expect(turning.pitchM).toBeGreaterThan(prop.pitchM);
+    const fine = run(e, turning, toFine, 10);
+    expect(fine.pitchM).toBe(prop.pitchM);
+    // no governor: the fine blades let the engine race
+    expect(fine.shaftRadS).toBeGreaterThan(1.2 * coarse.shaftRadS);
+    // pushed less than half way the lever leaves the blades in coarse
+    expect(run(e, coarse, context({ ...air, rpmLever: [0.4, 0.4] }, 80), 5).pitchM).toBe(
+      prop.coarsePitchM,
+    );
   });
 
   it('a rotary engine adds its inertia to the rotor angular momentum', async () => {
@@ -211,7 +241,10 @@ describe('two-speed blower, fuel and feathering (b25)', async () => {
     const s = run(e, dry, context(cruise, 90), 1);
     expect(s.mode).toBe('off');
     expect(s.fuelUsedKg).toBe(data.fuel?.kg);
-    expect(run(engineOf(LOS), { ...running }, context(cruise, 90), 1).fuelUsedKg).toBeUndefined();
+    expect(
+      run(engineOf(D7), { ...engineOf(D7).init(D7), mode: 'running' }, context(cruise, 90), 1)
+        .fuelUsedKg,
+    ).toBeUndefined();
   });
 
   it('feathered it stops turning and hardly drags; windmilling it drags far more', () => {

@@ -22,6 +22,7 @@ async function airframeOf(id: 'fokker_d7' | 'pzl_los' | 'fa50' | 'b25'): Promise
 const D7 = await airframeOf('fokker_d7');
 const LOS = await airframeOf('pzl_los');
 const JET = await airframeOf('fa50');
+const B25 = await airframeOf('b25');
 
 const IDLE: PilotCommands = {
   pitch: 0,
@@ -98,10 +99,18 @@ describe('cockpit', () => {
     expect(c.flapNotch).toBe(2);
   });
 
-  it('pzl_los: rpm lever moves on a constant-speed propeller', () => {
-    let c = initialCockpit(LOS, 'air');
-    c = updateCockpit(c, { ...IDLE, rpm: -1 }, LOS, 1);
+  it('b25: rpm lever moves on a constant-speed propeller', () => {
+    let c = initialCockpit(B25, 'air');
+    c = updateCockpit(c, { ...IDLE, rpm: -1 }, B25, 1);
     expect(c.rpmLever.every((r) => r < 1)).toBe(true);
+  });
+
+  it('pzl_los: the lever of a two-position propeller starts in fine on the ground, coarse in the air', () => {
+    expect(initialCockpit(LOS, 'ground').rpmLever).toEqual([1, 1]);
+    let c = initialCockpit(LOS, 'air');
+    expect(c.rpmLever).toEqual([0, 0]);
+    c = updateCockpit(c, { ...IDLE, rpm: 1 }, LOS, 1);
+    expect(c.rpmLever.every((r) => r > 0)).toBe(true);
   });
 
   it('starts: ground = magnetos off, brakes on; air = magnetos on', () => {
@@ -296,7 +305,6 @@ describe('jet cockpit (fa50)', () => {
 });
 
 describe('three-axis trim and feathering (b25)', async () => {
-  const B25 = await airframeOf('b25');
   const air = initialCockpit(B25, 'air');
 
   it('moves the roll and yaw trims at the rate of the pitch trim, within ±1', () => {
@@ -320,14 +328,14 @@ describe('three-axis trim and feathering (b25)', async () => {
 
   it('an aircraft without the devices ignores the commands', () => {
     const c = updateCockpit(
-      initialCockpit(LOS, 'air'),
+      initialCockpit(D7, 'air'),
       { ...IDLE, trimRoll: 1, trimYaw: 1, feather: [true, true] },
-      LOS,
+      D7,
       DT,
     );
     expect(c.trimRoll).toBeUndefined();
     expect(c.trimYaw).toBeUndefined();
     expect(c.feathered).toBeUndefined();
-    expect(c.magnetos).toEqual([true, true]);
+    expect(c.magnetos).toEqual([true]);
   });
 });

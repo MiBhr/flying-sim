@@ -14,7 +14,7 @@ export interface PistonEngineState {
   readonly crankTimeS: number;
   readonly shaftRadS: number;
   readonly shaftAngleRad: number;
-  /** Current geometric pitch (moved by the governor of a constant-speed propeller). */
+  /** Current geometric pitch (moved by the governor, or by the lever of a two-position hub). */
   readonly pitchM: number;
   /** Propeller thrust of the last update, N (instruments). */
   readonly thrustN: number;
@@ -192,6 +192,14 @@ export function createPistonEngine(
 
   /** Circumference at 0.75 R: a blade angle β there is a geometric pitch `station · tan β`. */
   const station = 2 * Math.PI * 0.375 * e.diameterM;
+  /** The pitch after `dt` with the blades turning towards `target` at a steady rate. */
+  const turnBlades = (pitchM: number, target: number, rateDegS: number, dt: number): number => {
+    const step = (rateDegS * Math.PI * dt) / 180;
+    const now = Math.atan(pitchM / station);
+    const to = Math.atan(target / station);
+    const next = now + Math.min(step, Math.max(-step, to - now));
+    return Math.abs(to - next) < 1e-9 ? target : station * Math.tan(next);
+  };
   /** The pitch on its way to feather or, let out of it, back into the governor's range. */
   const featherMove = (pitchM: number, feathered: boolean, dt: number): number | undefined => {
     if (prop.pitch !== 'constant_speed' || prop.featherPitchM === undefined) {
@@ -201,12 +209,12 @@ export function createPistonEngine(
     if (!feathered && pitchM <= target) {
       return undefined;
     }
-    const step = ((prop.featherRateDegS ?? DEFAULT_FEATHER_RATE_DEG_S) * Math.PI * dt) / 180;
-    const now = Math.atan(pitchM / station);
-    const to = Math.atan(target / station);
-    const next = now + Math.min(step, Math.max(-step, to - now));
-    return Math.abs(to - next) < 1e-9 ? target : station * Math.tan(next);
+    return turnBlades(pitchM, target, prop.featherRateDegS ?? DEFAULT_FEATHER_RATE_DEG_S, dt);
   };
+
+  /** Pitch the lever of a two-position propeller asks for: fine in its upper half, else coarse. */
+  const settingOf = (ctx: SubsystemContext, fineM: number, coarseM: number): number =>
+    (ctx.cockpit.rpmLever[index] ?? 1) >= 0.5 ? fineM : coarseM;
 
   const friction = (s: PistonEngineState): number =>
     s.shaftRadS > 0
@@ -276,6 +284,9 @@ export function createPistonEngine(
           prop.pitchRangeM[1],
           Math.max(prop.pitchRangeM[0], pitchM + GOVERNOR_GAIN_M_S * error * dt),
         );
+      } else if (prop.pitch === 'two_position') {
+        const target = settingOf(ctx, prop.pitchM, prop.coarsePitchM);
+        pitchM = turnBlades(pitchM, target, prop.pitchRateDegS, dt);
       }
       return {
         mode,
@@ -366,6 +377,9 @@ export function createPistonEngine(
           omega = target;
         }
       } else {
+        if (prop.pitch === 'two_position') {
+          pitchM = settingOf(ctx, prop.pitchM, prop.coarsePitchM);
+        }
         omega = rootOmega(pitchM);
       }
       const at = { ...running, shaftRadS: omega, pitchM };

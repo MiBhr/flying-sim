@@ -40,7 +40,7 @@ describe('parsePhysicsFsim', () => {
     const fsim = parsePhysicsFsim(await rootExtras('pzl_los'));
     expect(fsim.engines).toHaveLength(2);
     expect(fsim.gear.retractable).toBe(true);
-    expect(fsim.gear.legs[0]?.retract?.retractedRad).toBeCloseTo((-95 * Math.PI) / 180, 9);
+    expect(fsim.gear.legs[0]?.retract?.retractedRad).toBeCloseTo((-106 * Math.PI) / 180, 9);
     expect(fsim.slats?.nodes).toHaveLength(4);
     expect(fsim.surfaces.filter((s) => s.kind === 'stab_v')).toHaveLength(2);
     expect(fsim.controls.some((c) => c.kind === 'trim_tab')).toBe(true);

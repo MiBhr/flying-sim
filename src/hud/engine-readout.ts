@@ -1,6 +1,6 @@
 // What the engine panel shows, per engine, from the aircraft's state (pure: no rendering).
 
-import { isTurbofan } from '../flight/aircraft-data.js';
+import { isTurbofan, type PistonEngineData } from '../flight/aircraft-data.js';
 import type { Airframe } from '../flight/airframe.js';
 import type { CockpitControls } from '../flight/cockpit.js';
 import { damagedAirframe } from '../flight/damage/damaged-airframe.js';
@@ -25,6 +25,32 @@ export function jetThrottleText(lever: number, militaryLever: number): string {
     return `AB ${Math.round(((lever - militaryLever) / (1 - militaryLever)) * 100)} %`;
   }
   return lever > militaryLever - 1e-6 ? 'MIL' : `${Math.round((lever / militaryLever) * 100)} %`;
+}
+
+/** How the propeller's blades stand, for the propellers the pilot can set. */
+function pitchRow(
+  data: PistonEngineData,
+  piston: PistonEngineState | undefined,
+  feathered: boolean,
+): EngineRow['rows'] {
+  const pitchM = piston?.pitchM ?? 0;
+  switch (data.prop.pitch) {
+    case 'fixed':
+      return [];
+    case 'constant_speed':
+      return [['Prop pitch', feathered ? 'feathered' : `${pitchM.toFixed(2)} m`]];
+    case 'two_position':
+      return [
+        [
+          'Prop pitch',
+          pitchM <= data.prop.pitchM
+            ? 'fine'
+            : pitchM >= data.prop.coarsePitchM
+              ? 'coarse'
+              : 'changing',
+        ],
+      ];
+  }
 }
 
 const RAD_S_TO_RPM = 60 / (2 * Math.PI);
@@ -61,16 +87,7 @@ export function engineReadout(airframe: Airframe, state: AircraftStateData): Eng
         ['Throttle', `${Math.round(lever * 100)} %`],
         ['Magnetos', master],
         ['Thrust', `${thrust} N`],
-        ...(e.data.prop.pitch === 'constant_speed'
-          ? [
-              [
-                'Prop pitch',
-                state.cockpit.feathered?.[i] === true
-                  ? 'feathered'
-                  : `${(piston?.pitchM ?? 0).toFixed(2)} m`,
-              ] as const,
-            ]
-          : []),
+        ...pitchRow(e.data, piston, state.cockpit.feathered?.[i] === true),
         ...(e.data.fuel === undefined
           ? []
           : [['Fuel', `${Math.round(e.data.fuel.kg - (piston?.fuelUsedKg ?? 0))} kg`] as const]),

@@ -48,12 +48,12 @@ function linkageOf(airframe: typeof D7, kind: string): Subsystem<LinkageState> {
 describe('control linkages', () => {
   const cockpit = initialCockpit(LOS, 'air');
 
-  it('roll +1: right aileron trailing edge up to min, left down to max, at 120°/s', () => {
+  it('roll +1: right aileron trailing edge up to min, left down to max, at 60°/s', () => {
     const ail = linkageOf(LOS, 'aileron');
     const held = { ...cockpit, stick: { pitch: 0, roll: 1 } };
     const after = run(ail, ail.init(LOS), held, 0.1);
-    expect(after.deflectionsRad.Aileron_R).toBeCloseTo(-12 * DEG, 9);
-    expect(after.deflectionsRad.Aileron_L).toBeCloseTo(12 * DEG, 9);
+    expect(after.deflectionsRad.Aileron_R).toBeCloseTo(-6 * DEG, 9);
+    expect(after.deflectionsRad.Aileron_L).toBeCloseTo(6 * DEG, 9);
     const end = run(ail, after, held, 1);
     expect(end.deflectionsRad.Aileron_R).toBeCloseTo(-28 * DEG, 6);
     expect(end.deflectionsRad.Aileron_L).toBeCloseTo(14 * DEG, 6);
@@ -83,7 +83,7 @@ describe('control linkages', () => {
     const tab = linkageOf(LOS, 'trim_tab');
     const c = { ...cockpit, trim: 1 };
     expect(run(elev, elev.init(LOS), c, 2).deflectionsRad.Elevator_R).toBeLessThan(0);
-    expect(run(tab, tab.init(LOS), c, 2).deflectionsRad.Trim_Elevator_R).toBeGreaterThan(0);
+    expect(run(tab, tab.init(LOS), c, 2).deflectionsRad.Trim_Elevator_L).toBeGreaterThan(0);
   });
 
   it('fokker_d7 has no flap or trim linkage', () => {

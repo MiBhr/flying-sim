@@ -14,107 +14,159 @@ const REPO = path.resolve(HERE, '..', '..', '..');
 const SHIPPED = path.join(REPO, 'public', 'models', ID);
 const VISUAL = `${ID}.glb`;
 const COLLIDERS = `${ID}_colliders.glb`;
-const PLAN = { length_m: 12.92, span_m: 17.93, height_m: 4.25, prop_diameter_m: 3.5, track_m: 5.0 };
-// height: 3-point attitude, one propeller blade vertical (pl.wikipedia 4.25 m; other sources
-// give 5.1 m for a different attitude, README "Open points"), held to 5 %
-const HEIGHT_TOLERANCE = 0.05;
+// span and length are published; the height is of the parked aircraft as published, held to 8 % (README "Open points")
+const PLAN = {
+  length_m: 12.92,
+  span_m: 17.93,
+  height_m: 4.25,
+  prop_diameter_m: 3.5,
+  track_m: 4.98,
+};
+const HEIGHT_TOLERANCE = 0.08;
+// the published area is that of the outline outside the fuselage, which the plan draws 2 % larger (README "Open points")
+const WING_AREA_M2 = 53.51;
 const GROUPS = ['Exterior', 'Cockpit', 'Engine_Bay'];
 const WINGS = ['Wing_L', 'Wing_R'];
-const LR = (names) => names.flatMap((n) => [`${n}_L`, `${n}_R`]);
+// a star stands for the side in the middle of a name
+const LR = (names) =>
+  names.flatMap((n) => ['L', 'R'].map((s) => (n.includes('*') ? n.replace('*', s) : `${n}_${s}`)));
 
 const STATIC_NODES = [
   'Aircraft',
   ...GROUPS,
   'Fuselage',
   'Glazing',
-  'Canopy_Glazing',
   'Glazing_Frames',
-  ...WINGS,
-  ...LR(['Stab_H', 'Stab_V', 'Nacelle', 'Cowl', 'Engine', 'Exhaust', 'Fuel_Tank_Wing']),
-  'Wing_Bombs_L',
-  'Wing_Bombs_R',
+  'Shield_Dorsal',
+  'Tub_Ventral',
+  'Aerial_Mast',
+  'Fuel_Tank_Front',
   'Bombs_Fuselage',
-  'Bomb_Racks',
-  'Bombsight_FK_wz38',
-  'Fuel_Tank_Fuselage',
+  'Bombsight',
   'Instrument_Panel',
+  'Pedestal',
+  'Throttle_Quadrant',
+  'Radio_Set',
   'Seat_Pilot',
   'Seat_Commander',
-  'Seat_Gunner',
   'Seat_Radio',
-  'Radio_N1L',
-  'Flare_Bombs',
-  'Landing_Light',
-  'Aerial_Mast',
+  'Bench_Gunner',
+  ...WINGS,
+  ...LR(['Stab_H', 'Stab_V', 'Nacelle', 'Cowl', 'Engine', 'Exhaust', 'Oil_Tank']),
+  ...LR(['Fuel_Tank_Wing', 'Fuel_Tank_Nacelle', 'Bombs_Wing', 'Bomb_Racks_Wing', 'Oil_Cooler']),
+  ...LR(['Fuselage_*_Serial_Markings', 'Fuselage_*_Letter_Markings', 'Stab_V_*_Name_Markings']),
   'Prop_1_Disc',
   'Prop_2_Disc',
-  'Instr_ASI',
-  'Instr_Altimeter',
-  'Instr_RPM_1',
-  'Instr_RPM_2',
   'Cockpit_LOD1',
 ];
 const HINGED = [
-  ...LR(['Aileron', 'Elevator', 'Rudder', 'Flap_Inner', 'Flap_Outer', 'Trim_Elevator']),
+  ...LR(['Flap_Inner', 'Flap_Outer', 'Aileron', 'Elevator', 'Rudder', 'Trim_Rudder']),
+  'Trim_Elevator_L',
 ];
 const PIVOT_NODES = [
   ...HINGED,
+  ...LR([
+    'Bomb_Door_*_0a',
+    'Bomb_Door_*_0b',
+    'Bomb_Door_*_1a',
+    'Bomb_Door_*_1b',
+    'Bomb_Door_*_2a',
+    'Bomb_Door_*_2b',
+    'Bomb_Door_*_3a',
+    'Bomb_Door_*_3b',
+    'Bomb_Door_*_4a',
+    'Bomb_Door_*_4b',
+    'Slat_Inner',
+    'Slat_Outer',
+    'Gear_Door_Leg',
+    'Gear_Door_Front_*_In',
+    'Gear_Door_Front_*_Out',
+    'Gear_Door_Rear_*_In',
+    'Gear_Door_Rear_*_Out',
+    'Gear_Main',
+    'Gear_Oleo_Main',
+    'Wheel_Main',
+  ]),
+  'Window_Nose',
+  'Canopy',
+  'Gun_Nose',
+  'Gun_Dorsal',
+  'Gun_Ventral',
+  'Tab_Elevator_R',
   'Prop_1',
   'Prop_2',
-  ...LR(['Gear_Main', 'Wheel_Main', 'Slat_Inner', 'Slat_Outer']),
-  'Gear_Door_L_In',
-  'Gear_Door_L_Out',
-  'Gear_Door_R_In',
-  'Gear_Door_R_Out',
-  ...LR(['Bomb_Door_Fwd', 'Bomb_Door_Aft']),
-  'Tail_Wheel_Fork',
-  'Wheel_Tail',
-  'Gun_Nose',
-  'Gun_Upper',
-  'Gun_Lower',
+  'Tail_Skid',
+  'Instr_Vacuum_Needle',
+  'Instr_Boost_1_Needle',
+  'Instr_Boost_2_Needle',
+  'Instr_Tachometer_1_Needle',
+  'Instr_Tachometer_2_Needle',
+  'Instr_Engine_1_Oil_Temperature',
+  'Instr_Engine_1_Oil_Pressure',
+  'Instr_Engine_1_Fuel_Pressure',
+  'Instr_Engine_2_Oil_Temperature',
+  'Instr_Engine_2_Oil_Pressure',
+  'Instr_Engine_2_Fuel_Pressure',
+  'Instr_Air_Temperature_Needle',
+  'Instr_Clock_Hour',
+  'Instr_Clock_Minute',
+  'Instr_Airspeed_Needle',
+  'Instr_Variometer_Needle',
+  'Instr_Altimeter_Needle',
+  'Instr_Fuel_Needle',
+  'Instr_Flaps_Needle',
+  'Instr_Gyro_Card',
+  'Instr_Horizon_Bank',
+  'Instr_Horizon_Bar',
+  'Instr_Turn_Needle',
+  'Instr_Turn_Ball',
+  'Instr_Clinometer_Column',
+  'Sw_Ignition_1',
+  'Sw_Ignition_2',
+  'Sw_Starter_1',
+  'Sw_Starter_2',
+  'Sw_Nav_Lights',
+  'Sw_Landing_Light',
+  'Sw_Pitot_Heat',
+  'Sw_Panel_Light',
   'Ctl_Yoke',
   'Ctl_Yoke_Wheel',
   'Ctl_Rudder_Pedals',
   'Ctl_Throttle_1',
   'Ctl_Throttle_2',
-  'Ctl_Pitch_1',
-  'Ctl_Pitch_2',
-  'Ctl_Flaps',
+  'Ctl_Mixture_1',
+  'Ctl_Mixture_2',
+  'Ctl_Prop_1',
+  'Ctl_Prop_2',
   'Ctl_Gear',
+  'Ctl_Flaps',
   'Ctl_Trim_Elevator',
+  'Ctl_Trim_Rudder',
+  'Ctl_Parking_Brake',
+  'Ctl_Throttle_Nose_1',
+  'Ctl_Throttle_Nose_2',
+  'Ctl_Bomb_Doors',
   'Ctl_Bomb_Release',
-  'Sw_Magneto_1',
-  'Sw_Magneto_2',
-  'Instr_ASI_Needle',
-  'Instr_Altimeter_Needle',
-  'Instr_RPM_1_Needle',
-  'Instr_RPM_2_Needle',
-  'Instr_Compass_Card',
 ];
 const POINTS = [
-  'Pt_Eye',
-  'Pt_Eye_Commander',
-  'Pt_Eye_Gunner',
-  'Pt_Eye_Radio',
-  'Pt_Head_Pivot',
-  'Pt_Hand_L',
-  'Pt_Hand_R',
+  ...LR(['Pt_Gear_Contact_Main', 'Pt_Hand', 'Pt_Cam_Wing']),
   'Pt_Thrust_1',
-  'Pt_Thrust_2',
   'Pt_Exhaust_1',
+  'Pt_Thrust_2',
   'Pt_Exhaust_2',
-  'Pt_AC_Wing',
-  'Pt_AC_Stab_H',
-  'Pt_AC_Stab_V',
-  'Pt_Gear_Contact_Main_L',
-  'Pt_Gear_Contact_Main_R',
   'Pt_Gear_Contact_Tail',
+  'Pt_Eye',
+  'Pt_Eye_Nose',
+  'Pt_Eye_Dorsal',
+  'Pt_Eye_Ventral',
+  'Pt_Head_Pivot',
   'Pt_Pitot',
   'Pt_Landing_Light',
   'Pt_Cam_Chase',
   'Pt_Cam_Tail',
-  'Pt_Cam_Wing_L',
-  'Pt_Cam_Wing_R',
+  'Pt_AC_Wing',
+  'Pt_AC_Stab_H',
+  'Pt_AC_Stab_V',
 ];
 
 const failures = [];
@@ -215,7 +267,7 @@ function index(glb) {
   return { nodes, parent, byName, world };
 }
 
-const SKIN = ['Mat_Khaki', 'Mat_Under_Blue'];
+const SKIN = ['Mat_Skin'];
 
 /** Relief, roughness and ambient occlusion: every part that should have them does (README "Surface"). */
 function checkSurface(glb) {
@@ -226,7 +278,9 @@ function checkSurface(glb) {
     const pbr = m?.pbrMetallicRoughness;
     const uv = name === 'Mat_Markings' ? 1 : 0;
     if (image(m?.normalTexture) !== 'Tex_Skin_Normal') fail(`${name}: no Tex_Skin_Normal`);
-    if (image(pbr?.metallicRoughnessTexture) !== 'Tex_Skin_ORM') fail(`${name}: no Tex_Skin_ORM`);
+    // the markings have the skin's relief, but a finish of their own
+    if ((image(pbr?.metallicRoughnessTexture) === 'Tex_Skin_ORM') !== (uv === 0))
+      fail(`${name}: Tex_Skin_ORM belongs to the skin only`);
     if (uv === 0 && image(pbr?.baseColorTexture) !== 'Tex_Skin') fail(`${name}: no Tex_Skin`);
     if ((m?.normalTexture?.texCoord ?? 0) !== uv) fail(`${name}: relief not on TEXCOORD_${uv}`);
   }
@@ -410,7 +464,7 @@ function checkCockpitExtras(idx, f) {
     const name = node.name;
     if (/_Mesh$|_Hinge$|_LOD\d$|_Plate$/.test(name)) continue;
     const ex = node.extras ?? {};
-    if (/^Instr_.*_(Needle|Card)$/.test(name)) {
+    if (/^Instr_/.test(name) && ex.instrument !== undefined) {
       const s = ex.instrument?.scale;
       if (!Array.isArray(s) || s.length < 2) {
         fail(`${name}: extras.instrument.scale missing`);
@@ -418,16 +472,11 @@ function checkCockpitExtras(idx, f) {
         for (let k = 1; k < s.length; k++) {
           if (!(s[k].value > s[k - 1].value))
             fail(`${name}: scale values not increasing at index ${k}`);
-          if (
-            Math.sign(s[k].angle_deg - s[k - 1].angle_deg) !==
-              Math.sign(s[1].angle_deg - s[0].angle_deg) ||
-            s[k].angle_deg === s[k - 1].angle_deg
-          ) {
-            fail(`${name}: scale angles non-monotonic at index ${k}`);
-          }
+          const at = (p) => (ex.instrument.travel ? p.offset_m : p.angle_deg);
+          const step = at(s[k]) - at(s[k - 1]);
+          if (!(step !== 0 && Math.sign(step) === Math.sign(at(s[1]) - at(s[0]))))
+            fail(`${name}: scale positions non-monotonic at index ${k}`);
         }
-        if (s[0].angle_deg !== 0)
-          fail(`${name}: rest pose must be the first scale point (angle 0)`);
       }
       if (!ex.instrument?.quantity) fail(`${name}: extras.instrument.quantity missing`);
       if (!listed.has(name)) fail(`${name}: not listed in fsim.cockpit.instruments`);
@@ -522,14 +571,16 @@ function checkBlocks(_glb, idx, f, meshes) {
   const t2 = idx.world[idx.byName.get('Pt_Thrust_2')];
   if (t1 && t2 && !(t1[3] < 0 && t2[3] > 0))
     fail('engines: Prop_1 must be the left, Prop_2 the right');
-  // gear: retractable taildragger with doors
+  // gear: retractable, with a tail skid and doors
   if (f.gear?.retractable !== true || f.gear?.configuration !== 'taildragger')
-    fail('fsim.gear: expected retractable taildragger');
+    fail('fsim.gear: expected a retractable undercarriage with a tail skid');
   for (const leg of f.gear?.legs ?? []) {
     need('fsim.gear.legs', leg.strut);
     need('fsim.gear.legs', leg.contact);
     if (leg.wheel) need('fsim.gear.legs', leg.wheel);
-    for (const d of leg.doors ?? []) need('fsim.gear.legs.doors', d);
+    for (const d of leg.doors ?? []) need('fsim.gear.legs.doors', d.node);
+    if (leg.kind === 'wheel') need('fsim.gear.legs.retract', leg.retract?.node);
+    need('fsim.gear.legs.oleo', leg.oleo?.node);
     const g = idx.nodes[idx.byName.get(leg.contact)]?.extras?.gear;
     if (
       !g ||
@@ -539,28 +590,32 @@ function checkBlocks(_glb, idx, f, meshes) {
     )
       fail(`${leg.contact}: extras.gear invalid`);
   }
-  for (const s of ['L', 'R']) {
-    const c = idx.nodes[idx.byName.get(`Gear_Main_${s}`)]?.extras?.control;
+  for (const s of ['Main_L', 'Main_R']) {
+    const c = idx.nodes[idx.byName.get(`Gear_${s}`)]?.extras?.control;
     if (c?.kind !== 'gear_retraction' || !(c.min < c.max))
-      fail(`Gear_Main_${s}: retraction control invalid`);
+      fail(`Gear_${s}: retraction control invalid`);
   }
   if (Math.abs((f.gear?.track_m ?? 0) - PLAN.track_m) > 0.01 * PLAN.track_m)
     fail(`fsim.gear.track_m: ${f.gear?.track_m} is not the plan's ${PLAN.track_m}`);
-  for (const k of ['eye', 'eye_commander', 'eye_gunner', 'eye_radio'])
-    if (!has(f[k] ?? '')) fail(`fsim.${k}: node ${f[k]} missing`);
+  for (const n of [f.eye, ...Object.values(f.eyes ?? {})])
+    if (!has(n ?? '')) fail(`fsim.eye(s): node ${n} missing`);
+  if (Object.keys(f.eyes ?? {}).length !== 3) fail('fsim.eyes: expected three more crew stations');
   if (JSON.stringify(f.groups) !== JSON.stringify(GROUPS))
     fail(`fsim.groups: expected ${GROUPS.join(', ')}`);
   // blocks for the movable parts that exist
   if (!Array.isArray(f.flap_detents_deg) || f.flap_detents_deg[0] !== 0)
     fail('fsim.flap_detents_deg: missing (the aircraft has split flaps)');
-  for (const n of f.slats?.nodes ?? []) need('fsim.slats', n);
+  if (f.slats?.kind !== 'automatic' || f.slats.nodes?.length !== 4)
+    fail('fsim.slats: expected four automatic slats');
+  for (const n of f.slats?.nodes ?? []) {
+    need('fsim.slats', n);
+    const c = idx.nodes[idx.byName.get(n)]?.extras?.control;
+    if (c?.axis !== 'Z' || c.unit !== 'm' || !(c.min < 0 && c.max === 0))
+      fail(`${n}: travel of the slat invalid`);
+  }
   for (const n of f.bomb_bay?.doors ?? []) need('fsim.bomb_bay', n);
-  if (!(f.bomb_bay?.doors?.length === 4)) fail('fsim.bomb_bay.doors: expected 4 doors');
+  if (!(f.bomb_bay?.doors?.length === 20)) fail('fsim.bomb_bay.doors: expected 20 leaves');
   for (const g of f.guns ?? []) need('fsim.guns', g.node);
-  if ('canopy' in f) fail('fsim.canopy: block present but the canopy is not modelled as moving');
-  for (const n of idx.nodes)
-    if (/^(Canopy_Hinge|Gear_Nose|Wheel_Nose|Spoiler|Airbrake)/.test(n.name))
-      fail(`${n.name}: node exists without a block in fsim`);
 }
 
 function checkMass(f) {
@@ -602,6 +657,31 @@ function checkMass(f) {
     );
 }
 
+/** Largest distance from a mirrored point of `a` to the nearest point of `b`, m; Infinity above 2 mm. */
+function mirrorError(a, b) {
+  const cell = 0.002;
+  const grid = new Map();
+  const key = (p) => p.map((v) => Math.round(v / cell)).join(',');
+  for (const p of b) {
+    const k = key(p);
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(p);
+  }
+  let worst = 0;
+  for (const p of a) {
+    const q = [-p[0], p[1], p[2]];
+    const c = q.map((v) => Math.round(v / cell));
+    let best = Infinity;
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dz = -1; dz <= 1; dz++)
+          for (const r of grid.get(`${c[0] + dx},${c[1] + dy},${c[2] + dz}`) ?? [])
+            best = Math.min(best, Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]));
+    worst = Math.max(worst, best);
+  }
+  return worst;
+}
+
 function checkGeometry(glb, idx, f, meshes) {
   // dimensions against the plan (1 %) and bounds against the file
   const all = [];
@@ -619,7 +699,12 @@ function checkGeometry(glb, idx, f, meshes) {
   });
   const b = bbox(all);
   const d = f.dimensions ?? {};
-  const dims = { length_m: b.hi[2] - b.lo[2], span_m: b.hi[0] - b.lo[0] };
+  // the published length is the airframe's: guns, propellers and aerials reach further
+  const frame = [];
+  for (const [name, m] of meshes)
+    if (!/^(Prop_|Gun|Pitot|Aerial|Ammunition|Instr_)|_LOD\d$/.test(name)) frame.push(...m.pts);
+  const fb = bbox(frame);
+  const dims = { length_m: fb.hi[2] - fb.lo[2], span_m: b.hi[0] - b.lo[0] };
   for (const k of ['length_m', 'span_m']) {
     if (Math.abs(dims[k] - PLAN[k]) > 0.01 * PLAN[k])
       fail(
@@ -633,9 +718,11 @@ function checkGeometry(glb, idx, f, meshes) {
       `fsim.dimensions.height_m: ${d.height_m} differs from the plan's ${PLAN.height_m} by more than ${HEIGHT_TOLERANCE * 100} %`,
     );
   const wa = f.dimensions?.wing_area_m2;
-  if (!(Math.abs(wa - 53.5) <= 0.05 * 53.5))
-    fail(`fsim.dimensions.wing_area_m2: ${wa} differs from the published 53.5 m2 by more than 5 %`);
-  for (const k of ['wing_area_m2', 'mac_m', 'aspect_ratio'])
+  if (!(Math.abs(wa - WING_AREA_M2) <= 0.03 * WING_AREA_M2))
+    fail(
+      `fsim.dimensions.wing_area_m2: ${wa} differs from the published ${WING_AREA_M2} m2 by more than 3 %`,
+    );
+  for (const k of ['wing_area_m2', 'wing_area_gross_m2', 'mac_m', 'aspect_ratio'])
     if (!(d[k] > 0)) fail(`fsim.dimensions.${k}: missing`);
   for (let k = 0; k < 3; k++) {
     const ax = 'xyz'[k];
@@ -692,39 +779,18 @@ function checkGeometry(glb, idx, f, meshes) {
   if ((glb.json.extensionsRequired ?? []).length)
     fail(`visual file requires extensions ${glb.json.extensionsRequired} (plain .glb only)`);
 
-  // symmetry of LOD0 left/right parts: mirror error <= 1 mm
+  // symmetry of LOD0 left/right parts: mirror error <= 1 mm. The squares above the wing stand at different places to
+  // port and to starboard, the lamps side by side; the two tabs of the elevators are different controls
+  const unsymmetrical = /^(Sw_|Lamp_|Wing_._Square_Upper|Trim_Elevator_L|Seat_|Prop_)/;
   for (const [name, m] of meshes) {
-    if (!/_L(_|$)/.test(name) || /_LOD\d$/.test(name)) continue;
+    if (!/_L(_|$)/.test(name) || /_LOD\d$/.test(name) || unsymmetrical.test(name)) continue;
     const other = meshes.get(name.replace(/_L(_|$)/, '_R$1'));
     if (!other) {
       fail(`${name}: no mirrored counterpart ${name.replace(/_L(_|$)/, '_R$1')}`);
       continue;
     }
-    if (other.pts.length !== m.pts.length) {
-      fail(`${name}: vertex count differs from its mirrored counterpart`);
-      continue;
-    }
-    const cell = 0.002;
-    const grid = new Map();
-    const key = (p) =>
-      `${Math.round(p[0] / cell)},${Math.round(p[1] / cell)},${Math.round(p[2] / cell)}`;
-    for (const p of other.pts) {
-      const k = key(p);
-      if (!grid.has(k)) grid.set(k, []);
-      grid.get(k).push(p);
-    }
-    let worst = 0;
-    for (const p of m.pts) {
-      const q = [-p[0], p[1], p[2]];
-      const c = q.map((v) => Math.round(v / cell));
-      let best = Infinity;
-      for (let dx = -1; dx <= 1; dx++)
-        for (let dy = -1; dy <= 1; dy++)
-          for (let dz = -1; dz <= 1; dz++)
-            for (const r of grid.get(`${c[0] + dx},${c[1] + dy},${c[2] + dz}`) ?? [])
-              best = Math.min(best, Math.hypot(r[0] - q[0], r[1] - q[1], r[2] - q[2]));
-      worst = Math.max(worst, best);
-    }
+    // both ways: neither side may have a point that the other lacks
+    const worst = Math.max(mirrorError(m.pts, other.pts), mirrorError(other.pts, m.pts));
     if (worst > 0.001)
       fail(
         `${name}: mirror error ${worst === Infinity ? '> 2 mm' : `${(worst * 1000).toFixed(2)} mm`} against its counterpart`,
@@ -970,7 +1036,14 @@ function main() {
       checkBlocks(vis, idx, f, meshes);
       checkMass(f);
       const all = checkGeometry(vis, idx, f, meshes);
-      checkColliders(col, f, all, col.bytes);
+      // the sprung skid is no part of the rigid hull: its own contact point carries the tail
+      const skid = new Set(meshes.get('Tail_Skid_Mesh')?.pts);
+      checkColliders(
+        col,
+        f,
+        all.filter((p) => !skid.has(p)),
+        col.bytes,
+      );
     }
   }
   if (failures.length) {

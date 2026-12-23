@@ -33,16 +33,16 @@ describe('pzl_los view', () => {
     const scene = new Group();
     scene.position.set(100, 50, -20); // where the entity puts the model must not matter
     const aircraft = node('Aircraft');
-    aircraft.position.set(0, -0.15, -1.4);
+    aircraft.position.set(0, 0.35, -4.2);
     const point = node('Pt_Cam_Tail');
-    point.position.set(0, 1.35, 5.6);
+    point.position.set(0, 1.35, 9.1);
     aircraft.add(point);
     scene.add(aircraft);
 
     const p = pointInModel(scene, point, 'Pt_Cam_Tail');
     expect(p.x).toBeCloseTo(0, 6);
-    expect(p.y).toBeCloseTo(1.2, 6);
-    expect(p.z).toBeCloseTo(4.2, 6);
+    expect(p.y).toBeCloseTo(1.7, 6);
+    expect(p.z).toBeCloseTo(4.9, 6);
     expect(() => pointInModel(scene, node('Pt_Cam_Tail'), 'Pt_Cam_Tail')).toThrow(/not part/);
   });
 });

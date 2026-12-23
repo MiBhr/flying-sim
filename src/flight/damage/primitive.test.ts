@@ -48,13 +48,14 @@ describe('colliderPrimitives', () => {
     expect(fus && contains(fus, { x: 0, y: -0.08, z: 3.5 })).toBe(true);
   });
 
-  it('reads 12 part primitives of the Łoś', async () => {
+  it('reads 13 part primitives of the Łoś', async () => {
     const prims = colliderPrimitives(readGlb(await readPublicFile(collidersPath('pzl_los'))));
-    expect(prims).toHaveLength(12);
+    expect(prims).toHaveLength(13);
     const names = prims.map((p) => p.name);
     expect(names).toContain('Prop_1');
     expect(names).toContain('Nacelle_L');
     expect(names).toContain('Gear_R');
+    expect(names).toContain('Tail_Skid');
   });
 });
 

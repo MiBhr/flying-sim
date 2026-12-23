@@ -82,6 +82,15 @@ export interface PistonEngineData extends Sourced {
   readonly prop:
     | { readonly pitch: 'fixed'; readonly pitchM: number }
     | {
+        /** Hydraulic hub with two blade settings and no governor: the lever picks one of them. */
+        readonly pitch: 'two_position';
+        /** Geometric pitch of the fine setting (take-off and climb) and of the coarse one, m. */
+        readonly pitchM: number;
+        readonly coarsePitchM: number;
+        /** How fast the oil turns the blades, deg/s. */
+        readonly pitchRateDegS: number;
+      }
+    | {
         readonly pitch: 'constant_speed';
         readonly pitchM: number;
         readonly pitchRangeM: readonly [number, number];

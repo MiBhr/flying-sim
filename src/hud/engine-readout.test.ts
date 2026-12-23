@@ -87,11 +87,23 @@ describe('engineReadout', () => {
     });
   });
 
-  it('pzl_los: two engines, constant-speed propellers show their pitch', () => {
+  it('pzl_los: two engines, two-position propellers show their setting', () => {
     const rows = engineReadout(los, initialState(los, 'air'));
     expect(rows.map((r) => r.label)).toEqual(['Engine 1', 'Engine 2']);
     expect(rows[0]?.mode).toBe('RUNNING');
-    expect(new Map(rows[0]?.rows).get('Prop pitch')).toMatch(/^\d\.\d\d m$/);
+    const s = initialState(los, 'air');
+    for (const [pitchM, shown] of [
+      [4, 'fine'],
+      [5.5, 'changing'],
+      [7, 'coarse'],
+    ] as const) {
+      const engine = { ...(s.subsystems.engine_1 as object), pitchM };
+      const [row] = engineReadout(los, {
+        ...s,
+        subsystems: { ...s.subsystems, engine_1: engine },
+      });
+      expect(new Map(row?.rows).get('Prop pitch')).toBe(shown);
+    }
   });
 });
 

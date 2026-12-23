@@ -1,97 +1,133 @@
 """Textures of pzl_los: generated, written as PNG to out/textures/, embedded by export.py.
 
-build_all() returns (images, uv, uv_dials): the arrays and the atlas rectangles (u0, v0, u1, v1)
-that geom.py / cockpit.py map onto. Image row 0 is the bottom of the picture (v = 0).
+build_all() returns (images, uv, uv_dials): the arrays and the atlas rectangles (u0, v0, u1, v1) that the geometry
+modules map onto. Image row 0 is the bottom of the picture (v = 0). The dials follow cockpit.py's scales.
 """
 
 import math
 
+import art
 import cockpit as C
 from lib import texgen as tg
 
-# Polish Air Force 1939: khaki upper surfaces, light blue undersides [drawing note; replica photo]
-KHAKI = [(0.38, 0.36, 0.24), (0.36, 0.345, 0.225), (0.395, 0.37, 0.25)]
-UNDER_BLUE = (0.60, 0.68, 0.70)
+INK = (0.90, 0.88, 0.80)
+CELL = 340
+SIZE = (2048, 1024)
 
 
 def _norm(rects, w, h):
     return {k: (v[0] / w, v[1] / h, v[2] / w, v[3] / h) for k, v in rects.items()}
 
 
-def markings():
-    w, h = 2048, 1024
-    img = tg.canvas(w, h)
-    rects = {}
-    tg.chequer(img, 0, 0, 512, True, border=False)
-    rects["chequer"] = (0, 0, 512, 512)
-    tg.chequer(img, 512, 0, 512, True, border=True)
-    rects["chequer_wing"] = (512, 0, 1024, 512)
-    tg.text(img, "PZL 37", 1536, 256, 170, tg.BLACK, width=34, spacing=1.35)
-    rects["pzl37"] = (1024, 0, 2048, 512)
-    tg.text(img, "72.193", 1024, 768, 300, tg.BLACK, width=34, spacing=1.35)
-    rects["serial"] = (0, 512, 2048, 1024)
-    return img, _norm(rects, w, h)
+def _at(cx, cy, r, deg):
+    a = math.radians(deg)
+    return (cx + r * math.sin(a), cy + r * math.cos(a))
+
+
+def _tick(img, cx, cy, s, deg, r0, r1, w):
+    tg.stroke(img, [_at(cx, cy, s * r0, deg), _at(cx, cy, s * r1, deg)], s * w, INK)
+
+
+def _engine(img, cx, cy, s):
+    """Three gauges in one case; the scales are ENGINE_FACE's."""
+    for key, top, marks, label, at in (("oil_temperature", 120, (0, 30, 60, 90, 120), "OLEJ °C", (0.0, 0.10)), ("oil_pressure", 8, (0, 4, 8), "OLEJ", (-0.13, -0.10)),
+                                       ("fuel_pressure", 0.5, (0, 0.25, 0.5), "PALIWO", (0.13, -0.10))):
+        (_, a0), (v1, a1) = C.ENGINE_FACE[key]
+        ang = lambda v: a0 + (a1 - a0) * v / v1
+        n = 12 if key == "oil_temperature" else 8 if key == "oil_pressure" else 5
+        for k in range(n + 1):
+            _tick(img, cx, cy, s, ang(top * k / n), 0.41, 0.45, 0.008)
+        for v in marks:
+            _tick(img, cx, cy, s, ang(v), 0.38, 0.455, 0.016)
+            x, y = _at(cx, cy, s * 0.31, ang(v))
+            tg.text(img, str(v).lstrip("0") or "0", x, y, s * 0.062, INK, width=s * 0.010)
+        tg.text(img, label.replace("°", ""), cx + at[0] * s, cy + at[1] * s, s * 0.036, INK, width=s * 0.007)
+    tg.text(img, "KG/CM", cx, cy - s * 0.24, s * 0.036, INK, width=s * 0.007)
+
+
+def _horizon(img, cx, cy, s):
+    for d in (-90, -60, -30, -20, -10, 0, 10, 20, 30, 60, 90):
+        _tick(img, cx, cy, s, d, 0.40, 0.46, 0.014 if d % 30 == 0 else 0.008)
+
+
+def _turn(img, cx, cy, s):
+    for d in (-60, -30, 0, 30, 60):
+        _tick(img, cx, cy, s, d, 0.39 if d % 60 == 0 else 0.42, 0.46, 0.026 if d % 60 == 0 else 0.012)
+    c, r = cy + 0.375 * s, 0.55 * s  # the ball's tube: cockpit.py turns the ball about the same point
+    tg.ring(img, cx, c, r, s * 0.115, (0.62, 0.62, 0.52), 242, 298)
+    for d in (-6.5, 6.5):
+        a = math.radians(270 + d)
+        tg.stroke(img, [(cx + q * math.cos(a), c + q * math.sin(a)) for q in (r - s * 0.055, r + s * 0.055)], s * 0.008, (0.05, 0.05, 0.05))
+    tg.text(img, "ZAKRĘT", cx, cy + s * 0.14, s * 0.040, INK, width=s * 0.007)
+
+
+def _tape(img, x0, y0, w, h):
+    """Scale of the directional gyro, once round the drum; north at both ends."""
+    for k in range(73):
+        x = x0 + w * k / 72
+        tg.stroke(img, [(x, y0 + h * 0.04), (x, y0 + h * (0.34 if k % 2 == 0 else 0.22))], w * 0.0024, INK)
+        if k % 6 == 0:
+            d = 5 * k % 360
+            t = {0: "N", 90: "E", 180: "S", 270: "W"}.get(d, str(d // 10))
+            tg.text(img, t, x, y0 + h * 0.66, h * 0.42, INK, width=h * 0.065)
+
+
+def _clino(img, x0, y0, w, h):
+    tg.rect(img, x0, y0, x0 + w, y0 + h, (0.80, 0.78, 0.68))
+    dark = (0.05, 0.05, 0.05)
+    per_deg = h * 0.040 / 0.112 / 20.0  # cockpit.py: 40 mm of the 112 mm plate for 20 degrees
+    for v in range(-20, 21, 2):
+        y = y0 + h / 2 + v * per_deg
+        tg.stroke(img, [(x0 + w * (0.40 if v % 10 == 0 else 0.50), y), (x0 + w * 0.64, y)], h * 0.006, dark)
+        if v % 10 == 0:
+            tg.text(img, str(abs(v)), x0 + w * 0.20, y, h * 0.040, dark, width=h * 0.007)
 
 
 def dials_atlas():
-    w, h = 2048, 1024
+    w, h = SIZE
     img = tg.canvas(w, h, (0.03, 0.03, 0.03, 1.0))
     rects = {}
-    s = 256
-    S = C.SCALES
-
-    def put(key, i, j, majors, minor, label, fmt=lambda v: str(int(v))):
-        x0, y0 = i * s, 512 + j * s
-        tg.dial(img, x0, y0, s, S[key][0], majors, minor, label=label, fmt=fmt)
-        rects[key] = (x0, y0, x0 + s, y0 + s)
-
-    put("asi", 0, 1, [100 * k for k in range(1, 6)], 10, "KM/H", lambda v: str(int(v // 100)))
-    put("alt", 1, 1, [1000 * k for k in range(10)], 200, "KM", lambda v: str(int(v // 1000)))
-    put("vsi", 2, 1, [-10, -5, 0, 5, 10], 1, "M/S")
-    put("turn", 3, 1, [-1, 0, 1], 0.5, None)
-    put("rpm", 4, 1, [500 * k for k in range(7)], 100, "OBR", lambda v: str(int(v // 100)))
-    put("boost", 5, 1, [300, 500, 700, 900, 1100], 50, "MM", lambda v: str(int(v // 100)))
-    put("oilt", 6, 1, [0, 40, 80, 120], 10, "C")
-    put("fuel", 7, 1, [0, 400, 800, 1200], 100, "L", lambda v: str(int(v // 100)))
-    # compass card: N E S W and degree ticks
-    x0, y0 = 0, 512
-    cx, cy = x0 + s / 2, y0 + s / 2
-    tg.circle(img, cx, cy, s * 0.49, (0.05, 0.05, 0.055))
-    for k in range(36):
-        a = math.radians(10 * k)
-        r0 = s * (0.38 if k % 3 else 0.33)
-        tg.stroke(img, [(cx + r0 * math.sin(a), cy + r0 * math.cos(a)),
-                        (cx + s * 0.45 * math.sin(a), cy + s * 0.45 * math.cos(a))], 2.0,
-                  (0.9, 0.88, 0.8))
-    for k, ch in enumerate("NESW"):
-        a = math.radians(90 * k)
-        tg.text(img, ch, cx + s * 0.24 * math.sin(a), cy + s * 0.24 * math.cos(a), s * 0.12,
-                (0.9, 0.88, 0.8), width=3)
-    rects["compass"] = (x0, y0, x0 + s, y0 + s)
-
-    def plate(x0, labels, key):
-        cx, cy = x0 + 128, 128
-        tg.rect(img, x0, 0, x0 + 256, 256, (0.03, 0.03, 0.03))
-        tg.circle(img, cx, cy, 124, (0.62, 0.60, 0.55))
-        for ang, s_ in labels:
-            a = math.radians(ang)
-            tg.text(img, s_, cx + 80 * math.sin(a), cy + 80 * math.cos(a), 30, (0.05, 0.05, 0.05),
-                    width=4)
-        rects[key] = (x0, 0, x0 + 256, 256)
-
-    plate(256, [(0, "0"), (45, "1"), (90, "2"), (135, "12")], "plate_magneto")
-    plate(512, [(0, "0"), (90, "1")], "plate_lights")
-    tg.placard(img, 1024, 0, 1024, 256, ["PZL 37 B LOS", "PEGASUS XX"])
-    rects["placard"] = (1024, 0, 2048, 256)
+    round_faces = [*C.FACES, "engine", "horizon", "turn", "blank"]
+    assert len(round_faces) <= 14
+    for i, key in enumerate(round_faces):
+        x0, y0 = (i % 6) * CELL, h - CELL * (i // 6 + 1)
+        rects[key] = (x0, y0, x0 + CELL, y0 + CELL)
+        cx, cy = x0 + CELL / 2, y0 + CELL / 2
+        if key in C.FACES:
+            scale, majors, step, labels, div = C.FACES[key]
+            tg.dial(img, x0, y0, CELL, scale, majors, step, labels=labels, fmt=lambda v, d=div: str(abs(round(v / d))))
+            continue
+        tg.circle(img, cx, cy, CELL * 0.49, (0.05, 0.05, 0.055))
+        if key != "blank":
+            {"engine": _engine, "horizon": _horizon, "turn": _turn}[key](img, cx, cy, CELL)
+    y1 = h - 2 * CELL  # below: the last row right of its two dials
+    x0 = 2 * CELL + 8
+    rects["compass_tape"] = (x0, y1 - 160, w - 8, y1 - 10)
+    _tape(img, x0, y1 - 160, w - 8 - x0, 150)
+    rects["clino"] = (x0, y1 - 336, x0 + 38, y1 - 172)
+    _clino(img, x0, y1 - 336, 38, 164)
+    x = x0 + 60  # limits known from the tests and the description, own wording and layout
+    rects["limits"] = (x, y1 - 336, x + 270, y1 - 174)
+    tg.rect(img, x, y1 - 336, x + 270, y1 - 174, (0.62, 0.60, 0.52))
+    for k, t in enumerate(("PZL.37B", "NURKOWANIE 520", "KLAPY 60", "CIĘŻAR 9120 KG")):
+        tg.text(img, t.replace("Ż", "Z"), x + 135, y1 - 194 - 40 * k, 19, (0.05, 0.05, 0.05), width=3)
+    x += 290
+    rects["serial"] = (x, y1 - 250, x + 260, y1 - 180)
+    tg.rect(img, x, y1 - 250, x + 260, y1 - 180, (0.62, 0.60, 0.52))
+    tg.text(img, "72.114", x + 130, y1 - 215, 38, (0.05, 0.05, 0.05), width=6)
     img[..., 3] = 1.0
     return img, _norm(rects, w, h)
 
 
 def build_all():
-    marks, uv = markings()
+    marks, rects = art.markings()
     dials, uv_dials = dials_atlas()
-    out = {
-        "Tex_Markings": marks,
-        "Tex_Dials": dials,
-    }
-    return out, uv, uv_dials
+    return {"Tex_Markings": marks, "Tex_Dials": dials}, _norm(rects, *art.SIZE), uv_dials
+
+
+if __name__ == "__main__":  # quick look: python3 textures.py <folder>
+    import sys
+
+    from lib.skinkit import preview
+
+    preview(build_all()[0], sys.argv[1])

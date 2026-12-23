@@ -1,4 +1,4 @@
-"""Build out/pzl_los.blend from geom.py and cockpit.py.
+"""Build out/pzl_los.blend from geom.py and the modules it calls.
 
 Run:  blender -b --factory-startup -P tools/aircraft/pzl_los/build.py
 Uses only bpy, bmesh, mathutils, numpy (Blender's own) and the Python standard library.
@@ -20,6 +20,9 @@ sys.path.insert(0, HERE)
 
 import cockpit  # noqa: E402
 import geom as G  # noqa: E402
+import geom_body as GB  # noqa: E402
+import geom_power as GP  # noqa: E402
+import plan_data as P  # noqa: E402
 import skin  # noqa: E402
 import textures  # noqa: E402
 from lib import measure as ms  # noqa: E402
@@ -31,9 +34,10 @@ TEX_DIR = os.path.join(OUT, "textures")
 
 HULL_TOLERANCE_M = 0.02
 HULL_MAX_VERTS = 200
+SPRUNG = ("Tail_Skid_Mesh",)
 LODS = [
     {"level": 0, "suffix": "", "max_distance_m": 40.0},
-    {"level": 1, "suffix": "_LOD1", "max_distance_m": 200.0, "ratio": 0.35},
+    {"level": 1, "suffix": "_LOD1", "max_distance_m": 200.0, "ratio": 0.28},
     {"level": 2, "suffix": "_LOD2", "max_distance_m": None, "ratio": 0.10},
 ]
 LOD2_MIN_DIAGONAL_M = 0.25
@@ -42,40 +46,48 @@ BUDGET_LIMITS = {"exterior_lod0": 150000, "cockpit_lod0": 60000, "engine_bay_lod
 
 # name: (base colour sRGB, metallic, roughness, texture, box-uv tile in metres, flags)
 MATERIALS = {
-    "Mat_Khaki": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
-    "Mat_Under_Blue": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
-    "Mat_Interior": ((0.42, 0.45, 0.40), 0.0, 0.8, None, None, {"double_sided": True}),
-    "Mat_Floor": ((0.30, 0.28, 0.24), 0.0, 0.8, None, None, {}),
-    "Mat_Frame": ((0.34, 0.33, 0.22), 0.6, 0.5, None, None, {}),
-    "Mat_Glass": ((0.85, 0.92, 0.95), 0.0, 0.05, None, None,
-                  {"alpha": "BLEND", "opacity": 0.20, "double_sided": True}),
-    "Mat_Glass_Blue": ((0.55, 0.72, 0.92), 0.0, 0.05, None, None,
-                       {"alpha": "BLEND", "opacity": 0.30, "double_sided": True}),
-    "Mat_Markings": ((1, 1, 1), 0.0, 0.75, "Tex_Markings", None,
-                     {"alpha": "MASK", "double_sided": True}),
-    "Mat_Walkway": ((0.08, 0.08, 0.08), 0.0, 0.95, None, None, {}),
-    "Mat_Steel": ((0.55, 0.56, 0.57), 1.0, 0.4, None, None, {}),
-    "Mat_Steel_Dark": ((0.10, 0.10, 0.11), 1.0, 0.45, None, None, {}),
-    "Mat_Alu": ((0.72, 0.73, 0.74), 1.0, 0.35, None, None, {}),
-    "Mat_Engine_Black": ((0.08, 0.08, 0.08), 0.6, 0.5, None, None, {}),
-    "Mat_Engine_Alu": ((0.68, 0.68, 0.67), 1.0, 0.45, None, None, {}),
-    "Mat_Exhaust": ((0.28, 0.20, 0.15), 0.9, 0.7, None, None, {}),
-    "Mat_Prop_Metal": ((0.62, 0.63, 0.64), 1.0, 0.35, None, None, {}),
-    "Mat_Prop_Tip": ((0.85, 0.70, 0.10), 0.0, 0.5, None, None, {}),
-    "Mat_Rubber": ((0.25, 0.25, 0.24), 0.0, 0.9, None, None, {}),
-    "Mat_Leather_Brown": ((0.30, 0.18, 0.10), 0.0, 0.65, None, None, {}),
-    "Mat_Wood": ((0.46, 0.30, 0.18), 0.0, 0.6, None, None, {}),
-    "Mat_Radio": ((0.25, 0.27, 0.24), 0.3, 0.6, None, None, {}),
-    "Mat_Bomb": ((0.30, 0.32, 0.24), 0.2, 0.6, None, None, {}),
-    "Mat_Bomb_Flare": ((0.60, 0.55, 0.30), 0.2, 0.6, None, None, {}),
-    "Mat_Lamp_Red": ((0.85, 0.08, 0.06), 0.0, 0.3, None, None, {}),
-    "Mat_Lamp_Green": ((0.10, 0.75, 0.20), 0.0, 0.3, None, None, {}),
+    "Mat_Skin": ((1, 1, 1), 1.0, 1.0, "Tex_Skin", None, {"skin": True}),
+    "Mat_Markings": ((1, 1, 1), 0.0, 0.62, "Tex_Markings", None, {"alpha": "MASK", "double_sided": True}),
+    "Mat_Khaki": ((0.310, 0.268, 0.182), 0.0, 0.65, None, None, {}),
+    "Mat_White": ((0.88, 0.88, 0.86), 0.0, 0.45, None, None, {}),
+    "Mat_Walkway": ((0.055, 0.055, 0.055), 0.0, 0.95, None, None, {"double_sided": True}),
+    "Mat_Frame": ((0.310, 0.268, 0.182), 0.0, 0.6, None, None, {"double_sided": True}),
+    "Mat_Glass": ((0.85, 0.92, 0.95), 0.0, 0.05, None, None, {"alpha": "BLEND", "opacity": 0.18, "double_sided": True}),
+    "Mat_Glass_Tint": ((0.75, 0.82, 0.85), 0.0, 0.05, None, None, {"alpha": "BLEND", "opacity": 0.35, "double_sided": True}),
+    "Mat_Glass_Dial": ((0.90, 0.94, 0.95), 0.0, 0.06, None, None, {"alpha": "BLEND", "opacity": 0.06}),
+    "Mat_Interior": ((0.52, 0.55, 0.53), 0.1, 0.65, None, None, {"double_sided": True}),
+    "Mat_Panel": ((0.075, 0.077, 0.080), 0.1, 0.62, None, None, {"double_sided": True}),
+    "Mat_Floor": ((0.33, 0.35, 0.34), 0.2, 0.75, None, None, {}),
+    "Mat_Seat": ((0.50, 0.52, 0.51), 0.4, 0.55, None, None, {"double_sided": True}),
+    "Mat_Webbing": ((0.52, 0.45, 0.31), 0.0, 0.95, None, None, {"double_sided": True}),
+    "Mat_Leather": ((0.23, 0.13, 0.075), 0.0, 0.65, None, None, {}),
+    "Mat_Canvas": ((0.47, 0.42, 0.28), 0.0, 0.95, None, None, {"double_sided": True}),
+    "Mat_Paper": ((0.82, 0.79, 0.68), 0.0, 0.95, None, None, {"double_sided": True}),
+    "Mat_Wood": ((0.40, 0.25, 0.14), 0.0, 0.55, None, None, {}),
+    "Mat_Bakelite": ((0.13, 0.06, 0.04), 0.0, 0.35, None, None, {}),
+    "Mat_Olive": ((0.27, 0.29, 0.18), 0.0, 0.7, None, None, {}),
+    "Mat_Oxygen": ((0.20, 0.42, 0.55), 0.0, 0.5, None, None, {}),
+    "Mat_Radio": ((0.09, 0.09, 0.09), 0.2, 0.6, None, None, {}),
+    "Mat_Black": ((0.03, 0.03, 0.03), 0.0, 0.5, None, None, {}),
+    "Mat_Gun": ((0.09, 0.09, 0.10), 0.8, 0.45, None, None, {}),
+    "Mat_Bomb": ((0.36, 0.38, 0.36), 0.1, 0.6, None, None, {"double_sided": True}),
+    "Mat_Steel": ((0.55, 0.56, 0.57), 1.0, 0.4, None, None, {"double_sided": True}),
+    "Mat_Steel_Dark": ((0.12, 0.12, 0.13), 0.8, 0.5, None, None, {"double_sided": True}),
+    "Mat_Alu": ((0.70, 0.71, 0.72), 0.6, 0.45, None, None, {}),
+    "Mat_Chrome": ((0.82, 0.83, 0.85), 1.0, 0.12, None, None, {}),
+    "Mat_Engine_Black": ((0.055, 0.055, 0.06), 0.4, 0.55, None, None, {"double_sided": True}),
+    "Mat_Engine_Grey": ((0.20, 0.21, 0.22), 0.5, 0.5, None, None, {}),
+    "Mat_Exhaust": ((0.33, 0.23, 0.17), 0.9, 0.6, None, None, {"double_sided": True}),
+    "Mat_Prop_Metal": ((0.74, 0.75, 0.76), 0.9, 0.34, None, None, {}),
+    "Mat_Prop_Black": ((0.035, 0.035, 0.04), 0.0, 0.42, None, None, {}),
+    "Mat_Prop_Tip": ((0.80, 0.62, 0.10), 0.0, 0.5, None, None, {}),
+    "Mat_Prop_Disc": ((0.5, 0.5, 0.5), 0.0, 0.5, None, None, {"alpha": "BLEND", "opacity": 0.15, "double_sided": True}),
+    "Mat_Rubber": ((0.075, 0.075, 0.08), 0.0, 0.9, None, None, {}),
+    "Mat_Lamp_Red": ((0.75, 0.06, 0.05), 0.0, 0.25, None, None, {}),
+    "Mat_Lamp_Green": ((0.08, 0.60, 0.18), 0.0, 0.25, None, None, {}),
     "Mat_Lamp_White": ((0.95, 0.95, 0.90), 0.0, 0.2, None, None, {}),
     "Mat_Dials": ((1, 1, 1), 0.0, 0.6, "Tex_Dials", None, {}),
     "Mat_Needle_White": ((0.92, 0.92, 0.88), 0.0, 0.6, None, None, {"double_sided": True}),
-    "Mat_Black": ((0.03, 0.03, 0.03), 0.0, 0.5, None, None, {}),
-    "Mat_Prop_Disc": ((0.5, 0.5, 0.5), 0.0, 0.5, None, None,
-                      {"alpha": "BLEND", "opacity": 0.15, "double_sided": True}),
     "Mat_Collider": ((0.9, 0.2, 0.9), 0.0, 0.8, None, None, {}),
 }
 
@@ -134,7 +146,8 @@ def make_materials(images):
             if flags.get("alpha"):
                 m.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
         if flags.get("skin") or name == "Mat_Markings":  # the markings are painted on the skin
-            surface.relief_nodes(m.node_tree, bsdf, images, surface.SKIN_UV if flags.get("alpha") else "UVMap")
+            surface.relief_nodes(m.node_tree, bsdf, images, surface.SKIN_UV if flags.get("alpha") else "UVMap",
+                                 finish=flags.get("skin", False))  # paint on bare metal keeps its own finish
         if "opacity" in flags:
             bsdf.inputs["Alpha"].default_value = flags["opacity"]
         m.use_backface_culling = not flags.get("double_sided", False)
@@ -301,6 +314,7 @@ def decimated(obj, ratio, name):
     me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg), depsgraph=dg)
     obj.modifiers.clear()
     me.name = name
+    me.validate(clean_customdata=False)  # the collapse can leave two faces on the same corners
     return me
 
 
@@ -418,11 +432,11 @@ def main():
     for nm in cockpit.INSIDE:
         worst = 0.0
         for x, y, z in N[nm]["mesh"].v:
-            st = min(max(-y, G.FUS_S0), G.FUS_S1)
-            zt, zb = G.fus_zt(st), G.fus_zb(st)
+            st = min(max(-y, GB.S0), GB.S1)
+            zt, zb = GB.fus_zt(st), GB.fus_zb(st)
             out = max(zb - z, z - zt, 0.0)
             if zb <= z <= zt:
-                out = max(out, abs(x) - G.fus_x_at(st, z))
+                out = max(out, abs(x) - GB.fus_x_at(st, z))
             worst = max(worst, out)
         if worst > 0.002:
             raise ValueError(f"{nm}: sticks out of the fuselage skin by up to {worst * 1000:.0f} mm")
@@ -447,6 +461,12 @@ def main():
         else:
             budget.append(dict(part=b["part"], kg=b["kg"], cg=b["cg"], size=b["size"]))
     empty_kg = sum(b["kg"] for b in budget[:G.MUST["empty_parts"]])
+    # the airframe is mirror-symmetric but for crew, guns and doors: the small lateral offset left over
+    # is taken off every line, so that the centre of mass lies on the centreline
+    dx = float(ms.mass_properties(budget)[1][0])
+    if abs(dx) > 2e-3:
+        raise ValueError(f"mass budget: lateral centre of mass {dx:.4f} m is not negligible")
+    budget = [dict(b, cg=(b["cg"][0] - dx, b["cg"][1], b["cg"][2])) for b in budget]
     total, cg, inertia = ms.mass_properties(budget)
     lateral_neglected = sum(lateral) / total
     ms.assert_valid_inertia(inertia)
@@ -457,14 +477,12 @@ def main():
         return ms.planform([N[n]["mesh"] for n in names], span_axis, 1)
 
     surf_defs = [
-        ("Wing_R", "wing", ["Wing_R", "Aileron_R_Mesh", "Slat_Inner_R_Mesh", "Slat_Outer_R_Mesh"],
-         0, 1.0),
-        ("Wing_L", "wing", ["Wing_L", "Aileron_L_Mesh", "Slat_Inner_L_Mesh", "Slat_Outer_L_Mesh"],
-         0, -1.0),
-        ("Stab_H_R", "stab_h", ["Stab_H_R", "Elevator_R_Mesh"], 0, 1.0),
-        ("Stab_H_L", "stab_h", ["Stab_H_L", "Elevator_L_Mesh"], 0, -1.0),
-        ("Stab_V_R", "stab_v", ["Stab_V_R", "Rudder_R_Mesh"], 2, 1.0),
-        ("Stab_V_L", "stab_v", ["Stab_V_L", "Rudder_L_Mesh"], 2, -1.0),
+        ("Wing_R", "wing", ["Wing_R", "Aileron_R_Mesh", "Flap_Inner_R_Mesh", "Flap_Outer_R_Mesh", "Slat_Inner_R_Mesh", "Slat_Outer_R_Mesh"], 0, 1.0),
+        ("Wing_L", "wing", ["Wing_L", "Aileron_L_Mesh", "Flap_Inner_L_Mesh", "Flap_Outer_L_Mesh", "Slat_Inner_L_Mesh", "Slat_Outer_L_Mesh"], 0, -1.0),
+        ("Stab_H_R", "stab_h", ["Stab_H_R", "Elevator_R_Mesh", "Tab_Elevator_R_Mesh"], 0, 1.0),
+        ("Stab_H_L", "stab_h", ["Stab_H_L", "Elevator_L_Mesh", "Trim_Elevator_L_Mesh"], 0, -1.0),
+        ("Stab_V_R", "stab_v", ["Stab_V_R", "Rudder_R_Mesh", "Trim_Rudder_R_Mesh"], 2, 1.0),
+        ("Stab_V_L", "stab_v", ["Stab_V_L", "Rudder_L_Mesh", "Trim_Rudder_L_Mesh"], 2, -1.0),
     ]
     surfaces, pfs = [], {}
 
@@ -480,8 +498,10 @@ def main():
         root_end = s_abs.min() if axis == 0 else p["stations"].min()
         ext = (s_abs.max() - s_abs.min()) if axis == 0 else p["span"]
         pos = (s_abs - s_abs.min()) if axis == 0 else (p["stations"] - p["stations"].min())
-        root_chord = float(p["chords"][pos <= 0.15 * ext].max())
-        tip_chord = float(p["chords"][np.argmin(np.abs(pos - 0.95 * ext))])
+        # the trapezoid nearest to the measured outline; the rounded tip and the root cut-out left out
+        mid = (pos >= 0.12 * ext) & (pos <= 0.92 * ext)
+        slope, at_root = np.polyfit(pos[mid], p["chords"][mid], 1)
+        root_chord, tip_chord = float(at_root), float(at_root + slope * ext)
         if axis == 0:
             sweep = ms.le_sweep_deg(p, sign * (root_end + 0.25 * ext), sign * (root_end + 0.80 * ext))
         else:
@@ -491,13 +511,17 @@ def main():
         if kind == "wing":
             xm = sign * p["s_mac_abs"]
             ac = (xm, y_ac, wing_c4_z(xm))
-            inc = G.INCIDENCE
-            dihedral = G.DIHEDRAL
+            inc = P.INCIDENCE
+            # one angle that rolls like the wing with its flat centre section: its dihedral weighted with chord times span
+            xs = np.linspace(root_end, P.SPAN / 2, 200)
+            weight = np.array([(G.wing_te(x) - G.wing_le(x)) * x for x in xs])
+            local = np.where(xs < P.JOINT_X, 0.0, P.DIHEDRAL)
+            dihedral = float((weight * local).sum() / weight.sum())
         elif kind == "stab_h":
-            ac = (sign * p["s_mac_abs"], y_ac, G.STAB_Z)
+            ac = (sign * p["s_mac_abs"], y_ac, P.STAB_Z)
             inc, dihedral = 0.0, 0.0
         else:
-            ac = (sign * G.FIN_X, y_ac, p["s_mac"])
+            ac = (sign * P.FIN_X, y_ac, p["s_mac"])
             inc, dihedral = 0.0, 90.0
         surfaces.append(dict(name=name, kind=kind, area_m2=r6(p["area"]),
                              span_m=r6(ext if axis == 0 else p["span"]),
@@ -516,9 +540,13 @@ def main():
     pw = pfs["Wing_R"]
     wing_area = 2 * pw["area"]
     wing_mac = pw["mac"]
+    # the wing with its straight edges drawn through to the centreline, without the fillets at the root
+    xs = np.linspace(0.0, P.HALF - 1e-6, 2000)
+    chords = np.array([G.wing_te_straight(x) - G.wing_le(x) for x in xs])
+    wing_gross = float(((chords[1:] + chords[:-1]) * np.diff(xs)).sum())
     wing_le_mac = pw["le_mac"]
     wing_ac = (0.0, pw["le_mac"] - 0.25 * pw["mac"], wing_c4_z(pw["s_mac_abs"]))
-    stab_ac = (0.0, pfs["Stab_H_R"]["le_mac"] - 0.25 * pfs["Stab_H_R"]["mac"], G.STAB_Z)
+    stab_ac = (0.0, pfs["Stab_H_R"]["le_mac"] - 0.25 * pfs["Stab_H_R"]["mac"], P.STAB_Z)
     fin_ac = next(s["_ac"] for s in surfaces if s["name"] == "Stab_V_R")
     G.point("Pt_AC_Wing", wing_ac)
     G.point("Pt_AC_Stab_H", stab_ac)
@@ -527,17 +555,14 @@ def main():
 
     controls = []
     for c in G.CONTROLS:
-        axis = 2 if c["kind"] == "rudder" else 0
-        if c["kind"] == "trim_tab":
-            axis = 0
+        axis = 2 if c["kind"] in ("rudder", "rudder_tab") else 0
         cm = N[c["node"] + "_Mesh"]["mesh"]
         mirror = c["node"].endswith("_L")
         if mirror:
-            cm = N[c["node"][:-2] + "_R_Mesh"]["mesh"]
+            twin = {"Trim_Elevator_L": "Tab_Elevator_R"}.get(c["node"], c["node"][:-2] + "_R")
+            cm = N[twin + "_Mesh"]["mesh"]
         cp = ms.planform([cm], axis, 1)
         sp = pfs[c["surface"][:-2] + "_R"] if mirror else pfs[c["surface"]]
-        if c["kind"] == "trim_tab":
-            sp = pfs["Stab_H_R"]
         sel = (sp["stations"] >= cp["s_min"]) & (sp["stations"] <= cp["s_max"])
         ratio = (cp["area"] / cp["span"]) / float(sp["chords"][sel].mean())
         a, b = c["hinge"]
@@ -662,24 +687,26 @@ def main():
     vis = [objs[n] for n in mesh_names]
     allv = np.concatenate([world_verts(o) for o in vis])
     lo_b, hi_b = allv.min(axis=0), allv.max(axis=0)
-    length = float(hi_b[1] - lo_b[1])
+    # published length: the airframe without guns, propellers and aerials
+    skip = ("Prop_", "Gun", "Pitot", "Aerial", "Ammunition", "Instr_")
+    frame = np.concatenate([world_verts(objs[n]) for n in mesh_names if not n.startswith(skip)])
+    length = float(frame[:, 1].max() - frame[:, 1].min())
     span = float(hi_b[0] - lo_b[0])
     wheel = np.array(N["Pt_Gear_Contact_Main_R"]["origin"]) - cg
-    skid = np.array(N["Pt_Gear_Contact_Tail"]["origin"]) - cg
-    wc = wheel + np.array([0.0, 0.0, G.WHEEL_R])
-    dy, dz = wc[1] - skid[1], skid[2] - wc[2]
-    dist = math.hypot(dy, dz)
-    pitch = math.atan2(dz, dy) + math.asin(G.WHEEL_R / dist)
-    nrm = np.array([0.0, math.sin(pitch), math.cos(pitch)])  # ground normal in the body frame
+    tail = np.array(N["Pt_Gear_Contact_Tail"]["origin"]) - cg
     noprop = np.concatenate([world_verts(objs[n]) for n in mesh_names if not n.startswith("Prop_")])
-    height_3pt = float((noprop @ nrm).max() - (wc @ nrm - G.WHEEL_R))
-    height_level = float(noprop[:, 2].max() - (wheel[2]))
+
+    def on_ground(rise_main, rise_tail):
+        """Pitch and height of the aircraft standing on three points with its legs pressed in by so much."""
+        m, t = wheel + (0, 0, rise_main), tail + (0, 0, rise_tail)
+        a = math.atan2(t[2] - m[2], m[1] - t[1])
+        up = np.array([0.0, math.sin(a), math.cos(a)])  # ground normal in the body frame
+        return a, float((noprop @ up).max() - m @ up)
+    pitch, height_3pt = on_ground(0.0, 0.0)
+    height_level = float(noprop[:, 2].max() - wheel[2])
     prop_v = world_verts(objs["Prop_2_Mesh"]) - (np.array(N["Prop_2"]["origin"]) - cg)
     prop_d = 2 * float(np.hypot(prop_v[:, 0], prop_v[:, 2]).max())
-    # height with one blade vertical (the published 4.25 m) in the 3-point attitude
-    po = np.array(N["Prop_2"]["origin"]) - cg
-    height_prop_up = float(max((noprop @ nrm).max(),
-                               (po + np.array([0, 0, prop_d / 2])) @ nrm) - (wc @ nrm - G.WHEEL_R))
+    pitch_static, height_static = on_ground(0.5 * (P.STROKE_MAIN + P.TYRE_SPRING * P.WHEEL_R), 0.5 * P.STROKE_TAIL)
 
     # ---- colliders -----------------------------------------------------------------------------
     col_extras = {}
@@ -690,7 +717,8 @@ def main():
         me.materials.append(mats["Mat_Collider"])
         col_extras[name] = extras
 
-    hull_me, hull_out = build_hull(allv)
+    # the sprung skid carries the tail at its contact point; as part of the rigid hull it would hold the spring off
+    hull_me, hull_out = build_hull(np.concatenate([world_verts(o) for o in vis if o.name not in SPRUNG]))
     add_col("COL_Hull", hull_me, {"shape": "convex_hull", "parent": "Aircraft",
                                   "tolerance_m": HULL_TOLERANCE_M})
 
@@ -756,9 +784,7 @@ def main():
     for name in sorted(N):
         ex = N[name]["extras"]
         if "instrument" in ex:
-            instruments.append({"node": name, "body": N[name]["parent"],
-                                "quantity": ex["instrument"]["quantity"],
-                                "unit": ex["instrument"]["unit"]})
+            instruments.append({"node": name, "body": N[name]["parent"], **ex["instrument"]})
         if name.startswith("Ctl_") and "control" in ex:
             cockpit_controls.append({"node": name, **ex["control"]})
         if "positions" in ex:
@@ -768,9 +794,9 @@ def main():
     fsim = {
         "schema": G.SCHEMA, "domain": "aircraft", "id": G.AIRCRAFT_ID, "name": G.AIRCRAFT_NAME,
         "frame": {"forward": "-Z", "right": "+X", "up": "+Y", "units": "m,kg,deg",
-                  "datum": "tip of the glazed nose, on the propeller thrust line",
+                  "datum": "tip of the glazed nose; height 0 is the axis of the rear fuselage",
                   "datum_offset_m": f3(-cgv)},
-        "mass": {"empty_kg": r6(empty_kg), "reference_kg": r6(total), "max_takeoff_kg": r6(G.MAX_TAKEOFF_KG),
+        "mass": {"empty_kg": r6(empty_kg), "reference_kg": r6(total), "max_takeoff_kg": r6(P.MAX_TAKEOFF_KG),
                  "cg_m": {"x": 0.0, "y": 0.0, "z": 0.0},
                  "cg_percent_mac": r6(cg_pct_mac),
                  "inertia_kgm2": conv_inertia(inertia),
@@ -778,11 +804,11 @@ def main():
                  "budget": [{"part": b["part"], "kg": b["kg"], "cg_m": f3(Vector(b["cg"]) - cgv),
                              "box_m": {"x": r6(b["size"][0]), "y": r6(b["size"][2]),
                                        "z": r6(b["size"][1])}} for b in budget]},
-        "dimensions": {"length_m": r6(length), "span_m": r6(span), "height_m": r6(height_prop_up),
+        "dimensions": {"length_m": r6(length), "span_m": r6(span), "height_m": r6(height_static),
                        "height_airframe_3pt_m": r6(height_3pt),
-                       "height_level_m": r6(height_level), "wing_area_m2": r6(wing_area),
-                       "mac_m": r6(wing_mac), "aspect_ratio": r6(span * span / wing_area),
-                       "wing_area_published_m2": G.WING_AREA_REF,
+                       "height_level_m": r6(height_level), "wing_area_m2": r6(wing_area), "wing_area_gross_m2": r6(wing_gross),
+                       "mac_m": r6(wing_mac), "aspect_ratio": r6(span * span / wing_gross),
+                       "wing_area_published_m2": P.WING_AREA_REF,
                        "fuel_tanks_l": {k: r6(v) for k, v in G.MUST["tank_litres"].items()},
                        "fuel_published_l": 1246.0},
         "surfaces": surfaces,
@@ -795,7 +821,8 @@ def main():
             "rotation": "every control node rotates about its local +X, right-handed; "
                         "<Name>_Hinge is the static frame that carries the hinge direction"},
         "engines": [{"node": f"Prop_{i}", "kind": "piston_prop",
-                     "type": "Bristol Pegasus XX, 9-cylinder air-cooled radial, 900-940 hp",
+                     "type": "PZL Pegaz XX, 9-cylinder radial with single-speed supercharger; "
+                             "three-bladed metal propeller with two pitch settings",
                      "thrust_point": f"Pt_Thrust_{i}", "thrust_dir": "-Z",
                      "prop_diameter_m": r6(prop_d), "blades": 3, "spin": "cw_from_pilot",
                      "spin_axis": "Z", "spin_sign": -1, "position": pos,
@@ -804,26 +831,27 @@ def main():
         "gear": {"retractable": True, "configuration": "taildragger",
                  "legs": [
                      {"strut": f"Gear_Main_{s}", "wheel": f"Wheel_Main_{s}",
-                      "contact": f"Pt_Gear_Contact_Main_{s}", "radius_m": G.WHEEL_R,
-                      "strut_travel_m": G.AXLE_TRAVEL, "steerable": False, "twin_wheels": True,
-                      "doors": [f"Gear_Door_{s}_In", f"Gear_Door_{s}_Out"],
-                      "retract": {"node": f"Gear_Main_{s}", "axis": "X", "retracted_deg": -95.0}}
+                      "contact": f"Pt_Gear_Contact_Main_{s}", "radius_m": P.WHEEL_R,
+                      "strut_travel_m": P.STROKE_MAIN, "steerable": False, "kind": "wheel",
+                      "oleo": {"node": f"Gear_Oleo_Main_{s}", "axis": "Y"},
+                      # the rear leaves shut again behind the lowered leg [photos]
+                      "doors": [{"node": f"Gear_Door_Leg_{s}", "axis": "X", "open_deg": 62.0}]
+                      + [{"node": f"Gear_Door_Front_{s}_{k}", "axis": "X", "open_deg": 72.0} for k in ("In", "Out")]
+                      + [{"node": f"Gear_Door_Rear_{s}_{k}", "axis": "X", "open_deg": 84.0, "transit": True} for k in ("In", "Out")],
+                      "retract": {"node": f"Gear_Main_{s}", "axis": "X", "retracted_deg": GP.MAIN_RETRACT}}
                      for s in ("L", "R")] + [
-                     {"strut": "Tail_Wheel_Fork", "wheel": "Wheel_Tail", "contact": "Pt_Gear_Contact_Tail",
-                      "radius_m": G.TAIL_WHEEL_R, "strut_travel_m": 0.08, "steerable": False,
-                      "castering": True, "kind": "tail_wheel"}],
-                 "track_m": r6(2 * abs(wheel[0])), "wheelbase_m": r6(wheel[1] - skid[1]),
-                 "static_pitch_deg": r6(math.degrees(pitch))},
+                     {"strut": "Tail_Skid", "contact": "Pt_Gear_Contact_Tail", "radius_m": 0.0,
+                      "strut_travel_m": P.STROKE_TAIL, "steerable": False, "kind": "skid",
+                      "oleo": {"node": "Tail_Skid", "axis": "Y"}}],
+                 "track_m": r6(2 * abs(wheel[0])), "wheelbase_m": r6(wheel[1] - tail[1]),
+                 "static_pitch_deg": r6(math.degrees(pitch_static))},
         "flap_detents_deg": [0.0, 25.0, 45.0, 60.0],
-        "slats": {"kind": "automatic", "nodes": [f"Slat_{a}_{s}" for a in ("Inner", "Outer")
-                                                 for s in ("L", "R")]},
-        "bomb_bay": {"doors": G.MUST["bomb_doors"], "fuselage_bombs": 4,
-                     "wing_bombs": G.MUST["wing_bomb_count"], "bomb_kg": 110.0},
-        "guns": [{"node": n[:-5], "calibre_mm": 7.92} for n in G.MUST["gun_nodes"]],
+        "slats": {"kind": "automatic", "nodes": G.MUST["slats"]},
+        "bomb_bay": {"doors": G.MUST["bomb_doors"], "bombs": G.MUST["bomb_count"], "bomb_type": "110 kg high explosive",
+                     "bomb_kg": 110.0},
+        "guns": [{"node": n.removesuffix("_Mesh"), "calibre_mm": 7.92} for n in G.MUST["gun_nodes"]],
         "eye": "Pt_Eye",
-        "eye_commander": "Pt_Eye_Commander",
-        "eye_gunner": "Pt_Eye_Gunner",
-        "eye_radio": "Pt_Eye_Radio",
+        "eyes": {k: f"Pt_Eye_{k.capitalize()}" for k in ("nose", "dorsal", "ventral")},
         "cockpit": {"group": "Cockpit", "instruments": instruments, "controls": cockpit_controls,
                     "switches": switches, "lamps": G.MUST["lamps"]},
         "groups": ["Exterior", "Cockpit", "Engine_Bay"],
@@ -853,7 +881,7 @@ def main():
             "materials": {k: v[5] for k, v in MATERIALS.items()},
             "report": {"hull_max_outside_m": hull_out, "cg_lateral_neglected_m": lateral_neglected, "hull_verts": len(hull_me.vertices),
                        "cg_datum_m": [float(c) for c in cg], "cg_percent_mac": cg_pct_mac,
-                       "height_3pt_m": height_3pt, "height_prop_up_m": height_prop_up,
+                       "height_3pt_m": height_3pt, "height_static_m": height_static, "wing_gross_m2": wing_gross, "pitch_deg": math.degrees(pitch), "pitch_static_deg": math.degrees(pitch_static), "mac_m": wing_mac,
                        "prop_d": prop_d, "empty_kg": empty_kg, "reference_kg": total, "height_level_m": height_level,
                        "length_m": length, "span_m": span, "wing_area_m2": wing_area,
                        "tris": tris, "lod_nodes": {str(k): len(v) for k, v in lod_nodes.items()}}}

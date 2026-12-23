@@ -4,19 +4,23 @@ SKIN_UV = "Skin"  # second UV layer of the markings: their place on the skin atl
 RELIEF = ("Tex_Skin_Normal", "Tex_Skin_ORM")  # data, not colour
 
 
-def relief_nodes(tree, bsdf, images, uv_layer):
-    """Relief, roughness and metalness of the skin atlas (skin.py), read through `uv_layer`."""
+def relief_nodes(tree, bsdf, images, uv_layer, finish=True):
+    """Relief of the skin atlas (skin.py), read through `uv_layer`; with `finish` its roughness and metalness too."""
     new, link = tree.nodes.new, tree.links.new
     uv = new("ShaderNodeUVMap")
     uv.uv_map = uv_layer
-    normal, orm = new("ShaderNodeTexImage"), new("ShaderNodeTexImage")
-    normal.image, orm.image = images["Tex_Skin_Normal"][0], images["Tex_Skin_ORM"][0]
+    normal = new("ShaderNodeTexImage")
+    normal.image = images["Tex_Skin_Normal"][0]
     link(uv.outputs["UV"], normal.inputs["Vector"])
-    link(uv.outputs["UV"], orm.inputs["Vector"])
     bump = new("ShaderNodeNormalMap")
     bump.uv_map = uv_layer
     link(normal.outputs["Color"], bump.inputs["Color"])
     link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    if not finish:
+        return
+    orm = new("ShaderNodeTexImage")
+    orm.image = images["Tex_Skin_ORM"][0]
+    link(uv.outputs["UV"], orm.inputs["Vector"])
     split = new("ShaderNodeSeparateColor")
     link(orm.outputs["Color"], split.inputs["Color"])
     link(split.outputs["Green"], bsdf.inputs["Roughness"])

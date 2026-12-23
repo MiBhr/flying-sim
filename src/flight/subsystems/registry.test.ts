@@ -5,14 +5,15 @@ import { createSubsystems } from './registry.js';
 describe('createSubsystems', () => {
   it('linkages first, then one engine per fsim engine', async () => {
     const ids = createSubsystems(await loadAirframe('pzl_los')).map((s) => s.id);
-    expect(ids.slice(0, 5)).toEqual([
+    expect(ids.slice(0, 6)).toEqual([
       'linkage_aileron',
       'linkage_elevator',
       'linkage_rudder',
       'linkage_flap',
       'linkage_trim_tab',
+      'linkage_rudder_tab',
     ]);
-    expect(ids.slice(5, 7)).toEqual(['engine_1', 'engine_2']);
+    expect(ids.slice(6, 8)).toEqual(['engine_1', 'engine_2']);
   });
 
   it('an unknown engine kind throws', async () => {

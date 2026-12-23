@@ -49,7 +49,7 @@ In an existing clone without the submodule: `git submodule update --init`.
 | Q / E | left / right pedal; they move while held (full travel in 1 s) and stay where you leave them |
 | F | centre the pedals |
 | ↑ / ↓ | throttle up / down |
-| ← / → | rpm lever (constant-speed propellers) |
+| ← / → | rpm lever (constant-speed propellers); coarse / fine pitch (PZL.37) |
 | M, N (held), O | magnetos on / off, starter, stop the engines |
 | B | brakes (the first press releases the parking brake) |
 | T | airbrakes out / in (FA-50, MiG-29) |
@@ -80,6 +80,19 @@ In an existing clone without the submodule: `git submodule update --init`.
   80 mph; it leaves the ground at about 110 mph.
 - One engine: 1 or 2 feathers its propeller and cuts it. The dead left engine is the worse one. To start it again press the key once more and hold N.
 - Each engine has 590 kg of fuel; what is burnt lightens the aircraft.
+
+### Flying the PZL.37B I Łoś
+
+- It starts on runway 29 at Jelenia Góra, engines off: M (magnetos), N held until both engines run, B releases the brakes.
+- Propellers with two settings and no governor: fine for take-off and climb, coarse for everything else. → held for 2 s sets
+  fine, ← coarse; the readout shows which. In fine pitch above some 250 km/h the engines race: watch the tachometers, 2,600 rpm
+  at most.
+- Take-off: fine pitch, flaps 25° (X once), throttle opened slowly over some 5 s with the rudders ready, tail up from 60 km/h; it leaves
+  the ground at about 135 km/h after some 500 m. Gear up (G), flaps up, and coarse pitch once it climbs away.
+- Level flight on nominal power: 412 km/h at 2,600 m. Hands off at about 275 km/h low down.
+- Slats open by themselves near the stall: 143 km/h clean and 124 km/h with full flaps (60°) at 8,500 kg. Over the fence at 140 km/h.
+- One engine: O stops both, so an engine failure comes only from damage. The propellers do not feather; below some 190 km/h the
+  rudders no longer hold a dead left engine.
 
 ### Flying the FA-50
 

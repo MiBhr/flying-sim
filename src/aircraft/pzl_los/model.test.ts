@@ -58,8 +58,8 @@ describe('pzl_los model contract', () => {
     const fsim = parseFsim(rootExtras);
     expect(fsim.id).toBe(AIRCRAFT_ID);
     expect(fsim.mass.cg_m).toEqual({ x: 0, y: 0, z: 0 });
-    expect(Math.abs(fsim.dimensions.span_m - 17.93)).toBeLessThan(0.18);
-    expect(Math.abs(fsim.dimensions.length_m - 12.92)).toBeLessThan(0.13);
+    expect(Math.abs(fsim.dimensions.span_m - 17.93)).toBeLessThan(0.02);
+    expect(Math.abs(fsim.dimensions.length_m - 12.92)).toBeLessThan(0.05);
     expect(fsim.mass.empty_kg).toBeLessThan(fsim.mass.reference_kg);
   });
 
@@ -135,7 +135,8 @@ describe('pzl_los model contract', () => {
       'Rudder_L',
       'Rudder_R',
       'Trim_Elevator_L',
-      'Trim_Elevator_R',
+      'Trim_Rudder_L',
+      'Trim_Rudder_R',
     ]);
     for (const c of fsim.controls) {
       expect(c.min_deg, c.node).toBeLessThan(c.max_deg);
@@ -144,7 +145,7 @@ describe('pzl_los model contract', () => {
     }
   });
 
-  it('describes a twin-engine monoplane with twin fins and four crew stations', () => {
+  it('describes a twin-engine monoplane with twin fins, slats and four crew stations', () => {
     const fsim = parseFsim(rootExtras);
     expect(fsim.surfaces.map((s) => s.name).sort()).toEqual([
       'Stab_H_L',
@@ -159,9 +160,21 @@ describe('pzl_los model contract', () => {
     }
     expect((fsim.engines as unknown[]).length).toBe(2);
     expect(fsim.eye).toBe('Pt_Eye');
-    expect(fsim.eye_commander).toBe('Pt_Eye_Commander');
-    expect(fsim.eye_gunner).toBe('Pt_Eye_Gunner');
-    expect(fsim.eye_radio).toBe('Pt_Eye_Radio');
+    expect(fsim.eyes).toEqual({
+      nose: 'Pt_Eye_Nose',
+      dorsal: 'Pt_Eye_Dorsal',
+      ventral: 'Pt_Eye_Ventral',
+    });
+    expect((fsim.slats as { nodes: string[] }).nodes).toHaveLength(4);
+  });
+
+  it('has the published weights and the centre of mass in the forward third of the chord', () => {
+    const fsim = parseFsim(rootExtras);
+    expect(fsim.mass.empty_kg).toBeCloseTo(4935, 0);
+    expect(fsim.mass.reference_kg).toBeCloseTo(8865, 0);
+    const mac = (fsim.mass as unknown as { cg_percent_mac: number }).cg_percent_mac;
+    expect(mac).toBeGreaterThan(20);
+    expect(mac).toBeLessThan(32);
   });
 
   it('keeps collision nodes out of the visual file and in the colliders file', async () => {

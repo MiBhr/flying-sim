@@ -1,156 +1,188 @@
-// Flight data of the PZL.37B Łoś (2 × Bristol Pegasus XX) (spec §6.7): only what the geometry in
-// `extras.fsim` cannot give. Every value names its source.
+// Flight data of the PZL.37B Łoś (2 × PZL Pegaz XX) (spec §6.7): only what the geometry in
+// `extras.fsim` cannot give. Every value names its source; "assumed" marks an estimate.
 
-import type { AircraftFlightData } from '../../flight/aircraft-data.js';
+import type { AircraftFlightData, PistonEngineData } from '../../flight/aircraft-data.js';
 
-const PL = 'pl.wikipedia.org/wiki/PZL.37_Łoś, Dane techniczne (PZL.37B)';
-const EN = 'en.wikipedia.org/wiki/PZL.37_Łoś, Specifications (PZL.37B)';
+const TECHNICAL =
+  'PZL-37 Łoś, technical description and data table after A. Glass and J. Morgała (samolotypolskie.pl)';
+const MANUAL =
+  'PZL.37B Łoś, figures quoted from the Instrukcja użytkowania samolotu PZL.37 (infolotnicze.pl)';
+const TUNNEL =
+  'P. Kubicki, details of the PZL.37, 1986: polars of aerofoil No. 743 with a split flap, Warsaw tunnel, Re about 3·10⁵, aspect ratio 5 (airwar.ru)';
+const SOVIET = 'Soviet test of a captured PZL.37 (airwar.ru)';
 
-const PEGASUS = {
-  powerKw: 675,
-  rpmRated: 2250,
-  altitudeLaw: { ratedAltitudeM: 2500 },
+/** Metric horsepower (KM), kW. */
+const KM_KW = 0.7355;
+/** Normal and landing mass, kg. */
+const NORMAL_KG = 8865;
+const LANDING_KG = 8500;
+/** Fuel in the tanks, kg (1,246 l). */
+const FUEL_KG = 945;
+
+/** Propeller turns per turn of the crankshaft: the simulator's shaft is the propeller's. */
+export const REDUCTION_GEAR = 0.5;
+/** Nominal power at 2,250 rpm, 2,600 m, kW (tests). */
+export const NOMINAL_POWER_KW = 810 * KM_KW;
+
+const PEGAZ_XX: PistonEngineData = {
+  powerKw: 900 * KM_KW,
+  rpmRated: 2600 * REDUCTION_GEAR,
+  reductionGear: REDUCTION_GEAR,
+  altitudeLaw: { ratedAltitudeM: 1850 },
   rotary: false,
-  rotatingInertiaKgM2: 100,
-  idleFraction: 0.06,
-  start: { catchRpm: 300, crankTimeoutS: 8, starterTorqueNm: 1500 },
-  prop: {
-    pitch: 'constant_speed',
-    pitchM: 3.5,
-    pitchRangeM: [2.0, 5.5],
-    rpmRange: [1700, 2250],
-  },
-  source: `${EN}: Pegasus XX normal 905 hp (675 kW); rpm 2250 and rated altitude 2500 m assumed (single-speed supercharged Pegasus); inertia assumed for a 3.5 m three-blade metal propeller; variable-pitch propeller modelled as constant-speed (assumed governor)`,
-} as const;
+  rotatingInertiaKgM2: 72,
+  idleFraction: 0.05,
+  start: { catchRpm: 110, crankTimeoutS: 12, starterTorqueNm: 1900 },
+  fuel: { kg: FUEL_KG / 2, sfcKgKwh: [0.3, 0.36] },
+  prop: { pitch: 'two_position', pitchM: 4.0, coarsePitchM: 7.0, pitchRateDegS: 5 },
+  source: `${TECHNICAL}: 900 to 940 KM at 2,600 rpm, 810 to 850 KM at 2,250 rpm at 2,600 m, the lower figures taken; propeller of 3.5 m with two pitch settings, no governor. Set from them: the height to which full power is held, so that 2,250 rpm at 2,600 m gives the published nominal power. Assumed: reduction gear 0.5, both pitches (fine for 2,600 rpm at take-off, coarse for the published top speed), about 3 s to change pitch, inertia of a three-blade metal propeller, idle fraction, starter torque, consumption of the Pegasus class`,
+};
 
 export const FLIGHT_DATA: AircraftFlightData = {
   id: 'pzl_los',
   airfoils: {
     Wing: {
-      alpha0Deg: -2,
-      clMax: 1.45,
-      cd0: 0.009,
+      alpha0Deg: -2.2,
+      clMax: 1.35,
+      cd0: 0.0095,
       stallWidthDeg: 5,
-      cmAc: -0.015,
-      source:
-        'assumed: PZL laminar-type section 17.5 % root to 10 % tip (pzl_los.md wing row), typical NACA 230xx-like values (cm_ac −0.015)',
+      cmAc: -0.055,
+      source: `${TUNNEL}: least drag 0.0095, pitching moment −0.055 at zero lift, greatest lift 1.08; the greatest lift is raised to 1.35 for the flying Reynolds number of about 10⁷ (assumed), zero-lift angle from the camber of 2.4 % (thin aerofoil theory)`,
     },
     Stab_H: {
       alpha0Deg: 0,
-      clMax: 1.0,
-      cd0: 0.009,
+      clMax: 1.1,
+      cd0: 0.0095,
       stallWidthDeg: 4,
       cmAc: 0,
-      source: 'assumed: symmetric tail section',
+      source: 'assumed: symmetrical section, about 10 %',
     },
     Stab_V: {
       alpha0Deg: 0,
-      clMax: 1.0,
-      cd0: 0.009,
+      clMax: 1.1,
+      cd0: 0.0095,
       stallWidthDeg: 4,
       cmAc: 0,
-      source: 'assumed: symmetric tail section',
+      source: 'assumed: symmetrical section, about 9 %',
     },
   },
   bodies: [
     {
       name: 'fuselage',
-      point: { x: 0, y: 0, z: 0 },
-      cdAM2: 0.4,
-      sideCdAM2: 7,
+      point: { x: 0, y: 0.3, z: 0.6 },
+      cdAM2: 0.2,
+      sideCdAM2: 8.5,
       source:
-        'assumed: glazed nose, bomb-bay fuselage ~2.6 m² frontal × CD ~0.15; side ~14 m² × CD 0.5; checked against the total drag implied by vmax (calibration.cd0)',
+        'assumed: 1.9 m² of frontal area (plan) with a glazed nose, CD 0.105; side about 17 m² of oval fuselage, CD 0.5',
     },
     {
       name: 'nacelle_left',
-      point: { x: -2.5, y: 0, z: -1.5 },
-      cdAM2: 0.13,
-      sideCdAM2: 1.2,
-      source: 'assumed: NACA-cowled radial nacelle ~1.4 m² frontal × CD ~0.09',
+      point: { x: -2.49, y: -0.1, z: -0.9 },
+      cdAM2: 0.15,
+      sideCdAM2: 1.9,
+      source: 'assumed: cowled radial of 1.55 m² with its cooling drag and gills, CD 0.097',
     },
     {
       name: 'nacelle_right',
-      point: { x: 2.5, y: 0, z: -1.5 },
-      cdAM2: 0.13,
-      sideCdAM2: 1.2,
-      source: 'assumed: NACA-cowled radial nacelle ~1.4 m² frontal × CD ~0.09',
+      point: { x: 2.49, y: -0.1, z: -0.9 },
+      cdAM2: 0.15,
+      sideCdAM2: 1.9,
+      source: 'assumed: cowled radial of 1.55 m² with its cooling drag and gills, CD 0.097',
+    },
+    {
+      name: 'guns_and_mast',
+      point: { x: 0, y: 0.9, z: 2.2 },
+      cdAM2: 0.05,
+      sideCdAM2: 0.15,
+      source: 'assumed: open dorsal gun, ventral tub, aerial mast and pitot tubes',
     },
   ],
   extraDrag: [
     {
       name: 'main_gear',
-      point: { x: 0, y: -1.8, z: -1.1 },
-      cdAM2: 0.5,
+      point: { x: 0, y: -1.7, z: -0.8 },
+      cdAM2: 0.85,
       tag: 'gear',
-      source: 'assumed: two twin-wheel main legs and doors, extended',
+      source: 'assumed: two legs with twin 775 × 240 wheels and their open front doors',
+    },
+    {
+      name: 'tail_skid',
+      point: { x: 0, y: -0.3, z: 7.1 },
+      cdAM2: 0.02,
+      source: 'assumed: fixed sprung skid',
     },
   ],
-  engines: [PEGASUS, PEGASUS],
-  linkages: { flapRateDegS: 8 },
+  engines: [PEGAZ_XX, PEGAZ_XX],
+  linkages: { flapRateDegS: 8, stickRateDegS: 60 },
   gear: {
     brakes: true,
     tailWheelSteering: false,
     retractTimeS: 12,
-    source:
-      'pzl_los.md: retractable main gear, castering tail wheel; brakes and retraction time assumed',
+    source: `${TECHNICAL}: hydraulic retraction, twin wheels with brakes, sprung tail skid; assumed retraction time`,
   },
   flaps: {
-    notchesDeg: [0, 15, 30, 60],
-    clMaxIncrement: 0.8,
-    source:
-      'assumed: split flaps (pzl_los.md control row), typical split-flap ΔCLmax at 60°; notches assumed',
+    notchesDeg: [0, 25, 45, 60],
+    clMaxIncrement: 0.95,
+    cmIncrement: -0.12,
+    source: `${MANUAL}: settings 25°, 45° and 60°; increment ${TUNNEL}: 1.08 to 1.92; assumed pitching moment of a split flap`,
   },
   slats: {
-    openAlphaDeg: [8, 12],
-    clMaxIncrement: 0.5,
-    source: 'assumed: automatic leading-edge slats on the outer wing (pzl_los.md control row)',
+    openAlphaDeg: [8, 13],
+    clMaxIncrement: 0.45,
+    source:
+      'assumed: automatic slats of the Handley Page kind give 0.4 to 0.6 and start to open some 5° below the stall; checked against the published least speed',
+  },
+  slipstreamLift: {
+    share: 0.3,
+    source:
+      'estimate: lift slope of a wing as wide as the propeller (3.5 m) over its chord there (4.0 m), aspect ratio 0.9, about 1.35 per radian, over the 4.6 per radian of the whole wing (after Smelt & Davies, ARC R&M 1788)',
   },
   rigging: {
-    wingIncidenceDifferenceDeg: 0.124,
-    finOffsetDeg: -0.319,
-    source:
-      'assumed: both Pegasus propellers turn the same way, so their torque reaction and slipstream swirl add up; ground-adjustable aileron and rudder tabs set for hands-off flight at cruise (345 km/h, 1000 m). Wing incidence difference and fin offset computed together for zero roll and yaw moment at that trim, as for the D.VII',
+    stabilizerIncidenceDeg: -0.4,
+    wingIncidenceDifferenceDeg: 0.2335,
+    finOffsetDeg: -0.594,
+    source: `${SOVIET}: it flies hands off at 270 to 280 km/h; the tailplane is set so that it does with the trim wheel at zero. Both propellers turn the same way: the aileron tab bent on the ground and the rudders hold it straight at cruise (assumed)`,
   },
   structure: {
     limitLoadFactor: 3.5,
-    source: 'assumed: medium bomber category; to be checked against a primary source',
+    source: 'assumed: class of a medium bomber; the design figure was not found',
   },
-  cruiseKmh: 345,
+  cruiseKmh: 330,
   published: [
     {
       kind: 'vmax',
       kmh: 412,
       altitudeM: 2625,
-      massKg: 8865,
+      massKg: NORMAL_KG,
       config: { gearDown: false, flapsDeg: 0 },
-      source: `${PL}: 412 km/h at 2625 m with 1995 kg of bombs; takeoff mass 8865 kg (${EN} gives 2800 m)`,
+      source: `${TECHNICAL}: 412 km/h at 2,625 m`,
     },
     {
       kind: 'climb_rate',
       ms: 4.7,
       altitudeM: 0,
-      massKg: 8865,
-      source: `${EN}: rate of climb 4.7 m/s; altitude and mass not stated, sea level and 8865 kg assumed`,
-    },
-    {
-      kind: 'stall',
-      kmh: 125,
-      flapsDeg: 60,
-      massKg: 8500,
-      source: `${PL}: minimum speed 125 km/h; full flaps and the landing mass 8500 kg assumed`,
+      massKg: NORMAL_KG,
+      source: `${MANUAL}: 4.7 m/s; mass not given, taken as the normal one`,
     },
     {
       kind: 'ceiling',
       altitudeM: 5900,
       massKg: 8580,
-      source: `${PL}: service ceiling 5900 m at 8580 kg`,
+      source: `${MANUAL}: 5,900 m at 8,580 kg`,
+    },
+    {
+      kind: 'stall',
+      kmh: 122.5,
+      flapsDeg: 60,
+      massKg: LANDING_KG,
+      source: `${MANUAL}: least speed 120 to 125 km/h with slats and flaps out; mass not given, taken as the landing mass`,
     },
     {
       kind: 'takeoff_roll',
       m: 820,
-      massKg: 8865,
-      source: `${PL}: takeoff run up to 820 m; takeoff mass 8865 kg`,
+      massKg: NORMAL_KG,
+      source: `${MANUAL}: up to 820 m loaded; 300 to 450 m without a mass in the tables of polot.net`,
     },
   ],
-  calibration: { cd0: 1, clMax: 1, power: 1, propEfficiency: 1 },
+  calibration: { cd0: 1.03, clMax: 1, power: 1, propEfficiency: 1 },
 };

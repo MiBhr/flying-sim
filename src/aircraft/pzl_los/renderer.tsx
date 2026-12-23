@@ -1,12 +1,18 @@
 // Renderer component of the pzl_los aircraft (one renderer per aircraft).
 
 import type { Vec3 } from '@usf/core';
+import { RigidBody } from '@usf/physics';
 import { type RendererComponent, type RendererProps, useModel } from '@usf/render';
+import { useFrameCallback, useWorld } from '@usf/ui';
+import { LocalTransform } from '@usf/world';
 import { type ReactNode, useLayoutEffect, useMemo } from 'react';
 import type { Part } from '../../flight/damage/parts.js';
+import { AircraftState } from '../../flight/state.js';
 import { setCraftShadows } from '../shadows.js';
 import { setCraftFiltering } from '../texture-filtering.js';
 import { useAircraftAnimation } from '../use-animation.js';
+import { animateCockpit } from './cockpit-view.js';
+import { instrumentReadings } from './flight-view.js';
 import { AIRCRAFT_ID, bindNodes, MODEL_URL, parseFsim } from './model.js';
 import { pointInModel, showLod } from './view.js';
 
@@ -25,30 +31,49 @@ export interface PzlLosRendererOptions {
 
 /**
  * The model at the entity's pose (model origin = centre of mass = entity origin). Checks the
- * file's contract on load (`parseFsim`, `bindNodes`) and shows exterior LOD0.
+ * file's contract on load (`parseFsim`, `bindNodes`), shows exterior LOD0 and keeps the
+ * pilot's controls and instruments, the slats and the automatic tab live.
  */
 export function createPzlLosRenderer(options: PzlLosRendererOptions = {}): RendererComponent {
   const { onFollowCameraPoint, onCockpitPoints, parts } = options;
   // biome-ignore lint/correctness/noComponentHookFactories: called once at startup to build the renderer registry, never during render, so the component identity is stable.
   return function PzlLosRenderer({ entity }: RendererProps): ReactNode {
+    const world = useWorld();
     const model = useModel(MODEL_ASSET_ID);
     useAircraftAnimation(model, entity, parts);
-    const points = useMemo(() => {
-      parseFsim(model.extras('Aircraft'));
+    const rig = useMemo(() => {
+      const fsim = parseFsim(model.extras('Aircraft'));
       const nodes = bindNodes(model.node);
       showLod(model.scene, 0);
       setCraftShadows(model.scene);
       setCraftFiltering(model.scene);
+      const eye = pointInModel(model.scene, nodes.Pt_Eye, 'Pt_Eye');
       return {
+        fsim,
+        nodes,
         chase: pointInModel(model.scene, nodes.Pt_Cam_Chase, 'Pt_Cam_Chase'),
-        eye: pointInModel(model.scene, nodes.Pt_Eye, 'Pt_Eye'),
+        eye,
         headPivot: pointInModel(model.scene, nodes.Pt_Head_Pivot, 'Pt_Head_Pivot'),
       };
     }, [model]);
     useLayoutEffect(() => {
-      onFollowCameraPoint?.(points.chase);
-      onCockpitPoints?.({ eye: points.eye, headPivot: points.headPivot });
-    }, [points]);
+      onFollowCameraPoint?.(rig.chase);
+      onCockpitPoints?.({ eye: rig.eye, headPivot: rig.headPivot });
+    }, [rig]);
+    useFrameCallback(() => {
+      const state = world.get(entity, AircraftState);
+      const pose = world.get(entity, LocalTransform);
+      const body = world.get(entity, RigidBody);
+      if (state !== undefined && pose !== undefined) {
+        const readings = instrumentReadings(
+          state,
+          pose.rotation,
+          body?.angularVelocity.y ?? 0,
+          new Date(),
+        );
+        animateCockpit(rig.nodes, rig.fsim, state, readings);
+      }
+    });
     return <primitive object={model.scene} />;
   };
 }

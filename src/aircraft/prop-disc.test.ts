@@ -102,11 +102,20 @@ describe('bladeProfile', () => {
     expect(p.hubRadiusM).toBeLessThan(0.2);
   });
 
-  it('pzl_los metal blades carry a painted tip ring', async () => {
+  it('pzl_los blades are bare metal in front out to the tip, black behind', async () => {
     const p = bladeProfile(await primitives('pzl_los', 'Prop_1_Mesh'), 3, 1.75);
+    for (const r of [0.5, 0.97]) {
+      const i = at(r);
+      expect(Math.abs((p.color[3 * i] ?? 0) - (p.color[3 * i + 2] ?? 0))).toBeLessThan(0.05);
+    }
+    expect(bladeWidthRad(p)).toBeGreaterThan(0);
+  });
+
+  it('b25 blades carry a painted tip ring', async () => {
+    const p = bladeProfile(await primitives('b25', 'Prop_1_Mesh'), 3, 1.92);
     const mid = at(0.5);
     const tip = at(0.97);
-    // Mat_Prop_Tip is orange: red well above blue at the tip, grey metal at mid radius
+    // the tips are yellow: red well above blue there, no colour at mid radius
     expect((p.color[3 * tip] ?? 0) - (p.color[3 * tip + 2] ?? 0)).toBeGreaterThan(0.2);
     expect(Math.abs((p.color[3 * mid] ?? 0) - (p.color[3 * mid + 2] ?? 0))).toBeLessThan(0.05);
     expect(bladeWidthRad(p)).toBeGreaterThan(0);

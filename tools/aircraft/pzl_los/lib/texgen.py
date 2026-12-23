@@ -7,10 +7,6 @@ import math
 
 import numpy as np
 
-RED = (0.78, 0.09, 0.12)
-WHITE = (0.93, 0.92, 0.88)
-BLACK = (0.04, 0.04, 0.04)
-
 
 def canvas(w, h, rgba=(0, 0, 0, 0)):
     a = np.empty((h, w, 4), np.float32)
@@ -159,12 +155,22 @@ GLYPHS = {
     "b": [[(0.15, 2.0), (0.15, 0.0)], _BOWL],
     "d": [[(0.85, 2.0), (0.85, 0.0)], _BOWL],
     "a": [[(0.85, 1.0), (0.85, 0.0)], _BOWL],
+    "V": [[(0.05, 2.0), (0.5, 0.0), (0.95, 2.0)]],
+    "Y": [[(0.05, 2.0), (0.5, 1.0), (0.95, 2.0)], [(0.5, 1.0), (0.5, 0.0)]],
+    "J": [[(0.7, 2.0), (0.7, 0.4), (0.5, 0.0), (0.25, 0.0), (0.1, 0.4)]],
     "X": [[(0.1, 0.0), (0.9, 2.0)], [(0.1, 2.0), (0.9, 0.0)]],
     "/": [[(0.1, 0.0), (0.9, 2.0)]],
     "-": [[(0.2, 1.0), (0.8, 1.0)]],
     ".": [[(0.5, 0.0), (0.5, 0.08)]],
+    "+": [[(0.2, 1.0), (0.8, 1.0)], [(0.5, 0.65), (0.5, 1.35)]],
     " ": [],
 }
+_ACUTE = [(0.45, 2.22), (0.68, 2.52)]
+GLYPHS["Ł"] = [*GLYPHS["L"], [(-0.12, 0.72), (0.52, 1.22)]]
+for _plain, _marked in ("CĆ", "NŃ", "OÓ", "SŚ", "ZŹ"):
+    GLYPHS[_marked] = [*GLYPHS[_plain], _ACUTE]
+GLYPHS["Ą"] = [*GLYPHS["A"], [(0.95, 0.0), (0.82, -0.22), (1.05, -0.32)]]
+GLYPHS["Ę"] = [*GLYPHS["E"], [(0.9, 0.0), (0.77, -0.22), (1.0, -0.32)]]
 
 
 def text(img, s, cx, cy, height, rgb, width=None, rot_deg=0.0, spacing=1.25):
@@ -186,80 +192,6 @@ def text(img, s, cx, cy, height, rgb, width=None, rot_deg=0.0, spacing=1.25):
             stroke(img, pts, width, rgb)
 
 
-def camouflage(size, palette, cells, seed):
-    """Tileable irregular patch camouflage: warped periodic Voronoi cells, one palette colour each.
-
-    cells: number of patches per tile.
-    """
-    rng = np.random.default_rng(seed)
-    pal = np.array(palette, np.float32)
-    ys, xs = np.mgrid[0:size, 0:size].astype(np.float32) / size
-    # periodic warp (integer frequencies keep the tile seamless) for wavy patch edges
-    wx = np.zeros_like(xs)
-    wy = np.zeros_like(xs)
-    for k in range(1, 5):
-        for arr in (wx, wy):
-            fx, fy = rng.integers(1, 4, 2)
-            ph = rng.uniform(0, 2 * math.pi)
-            arr += (0.045 / k) * np.sin(2 * math.pi * (k * fx * xs + k * fy * ys) + ph)
-    px, py = xs + wx, ys + wy
-    pts = rng.uniform(0, 1, (cells, 2))
-    best = np.full(xs.shape, 1e9, np.float32)
-    col = np.zeros(xs.shape, np.int32)
-    colours = np.arange(cells) % len(pal)
-    rng.shuffle(colours)
-    for i, (cx, cy) in enumerate(pts):
-        for ox in (-1, 0, 1):
-            for oy in (-1, 0, 1):
-                d = np.hypot(px - cx - ox, (py - cy - oy) * 1.6)
-                m = d < best
-                best = np.where(m, d, best)
-                col = np.where(m, colours[i], col)
-    img = np.ones((size, size, 4), np.float32)
-    img[..., :3] = pal[col]
-    noise = rng.normal(0.0, 0.010, (size, size, 1)).astype(np.float32)
-    img[..., :3] = np.clip(img[..., :3] + noise, 0, 1)
-    return img
-
-
-def streaked(size, base, vary, seed, stripes=0):
-    """Tileable brushed/streaked paint or wood laminate (streaks run along u)."""
-    rng = np.random.default_rng(seed)
-    img = np.ones((size, size, 4), np.float32)
-    rows = np.zeros(size, np.float32)
-    for k in range(1, 40):
-        rows += rng.normal(0, 1.0 / k) * np.sin(
-            2 * math.pi * k * np.arange(size) / size + rng.uniform(0, 6.28)
-        )
-    rows /= np.abs(rows).max()
-    field = np.repeat(rows[:, None], size, 1)
-    wob = np.zeros((size, size), np.float32)
-    xs = np.arange(size)
-    for k in range(1, 6):
-        wob += rng.normal(0, 0.3 / k) * np.sin(2 * math.pi * k * xs / size + rng.uniform(0, 6.28))[None, :]
-    field = field + 0.25 * wob
-    if stripes:
-        lam = (np.sin(2 * math.pi * stripes * np.arange(size) / size) > 0.2).astype(np.float32)
-        field = field * 0.4 + (lam[:, None] - 0.5) * 1.2
-    for c in range(3):
-        img[..., c] = np.clip(base[c] + vary[c] * field, 0, 1)
-    return img
-
-
-def chequer(img, x0, y0, s, red_top_left=True, border=True):
-    """Polish chequerboard 2 x 2; optional white border with a thin red outline (wing marking)."""
-    q = s * (0.42 if border else 0.5)
-    cx, cy = x0 + s / 2, y0 + s / 2
-    if border:
-        rect(img, x0 + s * 0.02, y0 + s * 0.02, x0 + s * 0.98, y0 + s * 0.98, RED)
-        rect(img, x0 + s * 0.035, y0 + s * 0.035, x0 + s * 0.965, y0 + s * 0.965, WHITE)
-    a, b = (RED, WHITE) if red_top_left else (WHITE, RED)
-    rect(img, cx - q, cy, cx, cy + q, a)
-    rect(img, cx, cy, cx + q, cy + q, b)
-    rect(img, cx - q, cy - q, cx, cy, b)
-    rect(img, cx, cy - q, cx + q, cy, a)
-
-
 def _dial_base(img, x0, y0, s):
     cx, cy = x0 + s / 2, y0 + s / 2
     rect(img, x0, y0, x0 + s, y0 + s, (0.03, 0.03, 0.03))
@@ -267,8 +199,8 @@ def _dial_base(img, x0, y0, s):
     return cx, cy
 
 
-def dial(img, x0, y0, s, scale, majors, minor_step, label=None, fmt=lambda v: str(int(v))):
-    """Round dial. scale: [(value, clock_deg)] piecewise linear, clockwise from 12 o'clock."""
+def dial(img, x0, y0, s, scale, majors, minor_step, labels=(), fmt=lambda v: str(int(v))):
+    """Round dial. scale: [(value, clock_deg)] piecewise linear, clockwise from 12 o'clock; labels stand below the centre."""
     cx, cy = _dial_base(img, x0, y0, s)
     ink = (0.90, 0.88, 0.80)
 
@@ -290,13 +222,5 @@ def dial(img, x0, y0, s, scale, majors, minor_step, label=None, fmt=lambda v: st
         stroke(img, [pt(mv, s * 0.36), pt(mv, s * 0.455)], s * 0.018, ink)
         px, py = pt(mv, s * 0.275)
         text(img, fmt(mv), px, py, s * 0.085, ink, width=s * 0.012)
-    if label:
-        text(img, label, cx, cy - s * 0.17, s * 0.05, ink, width=s * 0.008)
-
-
-def placard(img, x0, y0, w, h, lines):
-    rect(img, x0, y0, x0 + w, y0 + h, (0.03, 0.03, 0.03))
-    rect(img, x0 + 4, y0 + 4, x0 + w - 4, y0 + h - 4, (0.62, 0.52, 0.25))
-    n = len(lines)
-    for i, s in enumerate(lines):
-        text(img, s, x0 + w / 2, y0 + h - (i + 0.5) * h / n, h / n * 0.5, (0.05, 0.05, 0.05))
+    for k, line in enumerate(labels):
+        text(img, line, cx, cy - s * (0.115 + 0.075 * k), s * 0.046, ink, width=s * 0.008)

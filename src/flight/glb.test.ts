@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parsePhysicsFsim } from './fsim.js';
 import { meshPositions, nodePositions, readGlb } from './glb.js';
 import {
   AIRCRAFT_IDS,
@@ -22,12 +23,17 @@ describe('readGlb', () => {
 });
 
 describe('nodePositions', () => {
-  it('composes the root Aircraft node: pzl_los Pt_AC_Wing lies at the wing panels ac_m', async () => {
+  it('composes the root Aircraft node: pzl_los Pt_AC_Wing lies at the wing panels ac_m, near the CG', async () => {
     const glb = readGlb(await readPublicFile(modelPath('pzl_los')));
     const p = nodePositions(glb.json).get('Pt_AC_Wing');
+    const extras = glb.json.nodes?.find((n) => n.name === 'Aircraft')?.extras ?? {};
+    const wings = parsePhysicsFsim(extras).surfaces.filter((s) => s.kind === 'wing');
+    const ac = (k: 'y' | 'z') => wings.reduce((sum, w) => sum + w.ac[k], 0) / wings.length;
+    expect(wings).toHaveLength(2);
     expect(p?.x).toBeCloseTo(0, 4);
-    expect(p?.y).toBeCloseTo(0.08835, 4);
-    expect(p?.z).toBeCloseTo(-0.40247, 4);
+    expect(p?.y).toBeCloseTo(ac('y'), 4);
+    expect(p?.z).toBeCloseTo(ac('z'), 4);
+    expect(Math.abs(p?.z ?? 1)).toBeLessThan(0.5);
   });
 
   it('main gear contacts are mirror images', async () => {
@@ -43,7 +49,7 @@ describe('nodePositions', () => {
 describe('meshPositions', () => {
   it.each([
     ['fokker_d7', 116],
-    ['pzl_los', 118],
+    ['pzl_los', 113],
   ])('COL_Hull of %s has %i unique points', async (id, count) => {
     const glb = readGlb(await readPublicFile(collidersPath(id)));
     expect(meshPositions(glb, 'COL_Hull')).toHaveLength(count);
