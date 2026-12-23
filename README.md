@@ -28,9 +28,9 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## How USF is used (USF Blueprint 2.9.0, OD-15)
 
-- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.15.0`).
+- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.16.0`).
 - `vendor/usf/packages/*` are part of this project's npm workspaces; the app depends on
-  `@usf/*` at the exact version (`0.15.0`).
+  `@usf/*` at the exact version (`0.16.0`).
 - No library build: the USF packages export TypeScript source, which Vite and `tsc` use directly.
 - The peer libraries (React, three.js, React Three Fiber) and the type packages use the exact
   versions pinned in USF's root `package.json`; `tsconfig.json` extends USF's strict base config.
@@ -226,8 +226,9 @@ uses the region of its aircraft.
 
 Aerial photographs of the ground (USF ADR 0022) are optional. A tileset gets them with the command
 `imagery` and the key `imagery` in its configuration (USF's `packages/terrain/README.md`). Where a tileset
-has them, the list **Ground** at the top of the page switches between `Photographs` and `Textures` while
-flying; places without a photograph keep the textures. `PHOTOGRAPH_COLOUR` in `src/ground-view.tsx` sets how much
+has them, the list **Ground** at the top of the page switches between `Photographs + grass` (grass and soil
+close by, USF ADR 0026), `Photographs (faster)` and `Textures` while flying. A grass runway is then the one in the
+photograph; places without a photograph keep the textures. `PHOTOGRAPH_COLOUR` in `src/ground-view.tsx` sets how much
 of the pale light of the air is taken off them and how strong their colours are.
 
 Where a tileset has fine ground (`inserts/`), the list **Terrain** beside it switches between `Detailed` and

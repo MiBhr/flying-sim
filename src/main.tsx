@@ -50,7 +50,7 @@ import {
   onSlope,
   turnedStart,
 } from './flight/system.js';
-import { GroundPicker, PHOTOGRAPH_COLOUR, usePhotographs } from './ground-view.js';
+import { GroundPicker, PHOTOGRAPH_COLOUR, useGroundView } from './ground-view.js';
 import { FIELD, FIELD_LOCATION, HOME_HEADING_DEG, usualStart } from './home.js';
 import { ControlsPanel } from './hud/controls-panel.js';
 import { damageView } from './hud/damage-view.js';
@@ -331,10 +331,12 @@ preloadAssets(ASSETS, Object.keys(ASSETS));
 
 /** The ground, with photographs or textures as chosen in the `GroundPicker`. */
 function Ground(): ReactNode {
+  const view = useGroundView();
   return (
     <TerrainLayer
       terrain={terrain}
-      photographs={usePhotographs()}
+      photographs={view !== 'textures'}
+      photographDetail={view === 'detailed'}
       photographColour={PHOTOGRAPH_COLOUR}
       {...(OFF.has('surfaces') ? PLAIN_GROUND : TEXTURED_GROUND)}
       onReady={uncover}

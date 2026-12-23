@@ -9,38 +9,37 @@ import { type ReactNode, useSyncExternalStore } from 'react';
  */
 export const PHOTOGRAPH_COLOUR = { haze: 0.02, saturation: 1.3 };
 
-let photographs = true;
+/** How the ground is drawn: photographs with grass and soil close by, photographs alone, or textures. */
+export type GroundView = 'detailed' | 'photographs' | 'textures';
+
+let view: GroundView = 'detailed';
 const listeners = new Set<() => void>();
 
-export function showPhotographs(on: boolean): void {
-  photographs = on;
+export function showGround(next: GroundView): void {
+  view = next;
   for (const listener of listeners) {
     listener();
   }
 }
 
-/** True while photographs are chosen. */
-export function usePhotographs(): boolean {
+export function useGroundView(): GroundView {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => photographs,
-    () => photographs,
+    () => view,
+    () => view,
   );
 }
 
 export function GroundPicker(): ReactNode {
-  const on = usePhotographs();
   return (
     <label className="picker">
       Ground{' '}
-      <select
-        value={on ? 'photographs' : 'textures'}
-        onChange={(e) => showPhotographs(e.target.value === 'photographs')}
-      >
-        <option value="photographs">Photographs</option>
+      <select value={useGroundView()} onChange={(e) => showGround(e.target.value as GroundView)}>
+        <option value="detailed">Photographs + grass</option>
+        <option value="photographs">Photographs (faster)</option>
         <option value="textures">Textures</option>
       </select>
     </label>
