@@ -90,3 +90,35 @@ describe('animateAircraft, jet', async () => {
     expect(angle('Nose_Steer')).toBeCloseTo(0.3, 6);
   });
 });
+
+describe('animateAircraft, sliding legs and doors that shut again (b25)', async () => {
+  const bomber = (await loadFiles('b25')).fsim;
+  const lookup = new Map<string, Object3D>();
+  const nodes = animatedNodes((n) => {
+    const node = lookup.get(n) ?? new Object3D();
+    lookup.set(n, node);
+    return node;
+  }, bomber);
+  const angle = (n: string) => 2 * Math.acos(Math.min(1, Math.abs(nodes[n]?.quaternion.w ?? 0)));
+
+  it('the wheel well doors open for the legs and shut behind them, down as well as up', () => {
+    const at = (gearExtension: number) => {
+      animateAircraft(nodes, { ...EMPTY_OUTPUTS, gearExtension }, bomber);
+      return angle('Gear_Door_Wheel_R');
+    };
+    expect(at(0)).toBeCloseTo(0, 6);
+    expect(at(0.5)).toBeGreaterThan(1.5);
+    expect(at(1)).toBeCloseTo(0, 6);
+  });
+
+  it('a compressed leg slides up by its compression, from its rest place and not cumulatively', () => {
+    const oleo = nodes.Gear_Oleo_Main_R;
+    const i = bomber.gear.legs.findIndex((l) => l.oleo?.node === 'Gear_Oleo_Main_R');
+    const y0 = oleo?.position.y ?? Number.NaN;
+    const gearCompressionM = bomber.gear.legs.map((_, k) => (k === i ? 0.12 : 0));
+    const outputs = { ...EMPTY_OUTPUTS, gearExtension: 1, gearCompressionM };
+    animateAircraft(nodes, outputs, bomber);
+    animateAircraft(nodes, outputs, bomber);
+    expect((oleo?.position.y ?? 0) - y0).toBeCloseTo(0.12, 6);
+  });
+});

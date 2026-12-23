@@ -25,6 +25,8 @@ import { FORWARD, vec3Dot, vec3Normalize, vec3Scale, vec3Sub } from './math.js';
 
 export const STRIPS_PER_PANEL = 4;
 
+const TAB_KINDS = ['trim_tab', 'aileron_tab', 'rudder_tab'] as const;
+
 const DEG = Math.PI / 180;
 
 /** DATCOM finite-wing lift slope at M = 0, κ = 1 (per rad): `2πA / (2 + √(A²(1 + tan²Λc/2) + 4))`. */
@@ -239,8 +241,10 @@ function buildStrips(
       return { i, eta, chord, area: (chord * s.spanM) / STRIPS_PER_PANEL };
     });
     const scale = s.areaM2 / raw.reduce((sum, r) => sum + r.area, 0);
-    // trim tabs act through the elevator bias of the linkage (spec §7.7): no strip effect of their own
-    const controls = fsim.controls.filter((c) => c.surface === s.name && c.kind !== 'trim_tab');
+    // trim tabs act through the bias of the linkage (spec §7.7): no strip effect of their own
+    const controls = fsim.controls.filter(
+      (c) => c.surface === s.name && !(TAB_KINDS as readonly string[]).includes(c.kind),
+    );
     const clMaxPerRad = (c: (typeof controls)[number]): number => {
       const full =
         c.kind === 'flap'
@@ -278,7 +282,7 @@ function buildStrips(
       stallWidthRad: af.stallWidthDeg * DEG,
       cmAc: af.cmAc,
     };
-    if (fsim.dimensions.wingAreaGrossM2 !== undefined && g.side !== 0 && !isCanted(s)) {
+    if (fsim.dimensions.wingAreaGrossM2 !== undefined && s.kind !== 'stab_v') {
       const allMoving = controls.find((c) => c.kind === 'elevator' && c.chordRatio >= 1);
       strips.push(
         carryOver(s, g, allMoving, {

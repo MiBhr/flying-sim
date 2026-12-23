@@ -19,10 +19,11 @@ const FSIM = {
   f35: await fsimOf('f35'),
   mig29: await fsimOf('mig29'),
   cessna172: await fsimOf('cessna172'),
+  b25: await fsimOf('b25'),
 };
 
 function dataOf(
-  id: 'albatros_b2' | 'fokker_d7' | 'pzl_los' | 'fa50' | 'f35' | 'mig29' | 'cessna172',
+  id: 'albatros_b2' | 'fokker_d7' | 'pzl_los' | 'fa50' | 'f35' | 'mig29' | 'cessna172' | 'b25',
 ): AircraftFlightData {
   const data = FLIGHT_DATA[id];
   if (data === undefined) {
@@ -32,12 +33,18 @@ function dataOf(
 }
 
 describe('validateFlightData', () => {
-  it.each(['albatros_b2', 'fokker_d7', 'pzl_los', 'fa50', 'f35', 'mig29', 'cessna172'] as const)(
-    'accepts the shipped data of %s',
-    (id) => {
-      expect(() => validateFlightData(dataOf(id), FSIM[id])).not.toThrow();
-    },
-  );
+  it.each([
+    'albatros_b2',
+    'fokker_d7',
+    'pzl_los',
+    'fa50',
+    'f35',
+    'mig29',
+    'cessna172',
+    'b25',
+  ] as const)('accepts the shipped data of %s', (id) => {
+    expect(() => validateFlightData(dataOf(id), FSIM[id])).not.toThrow();
+  });
 
   it('gives each flying aircraft its limit load factor', () => {
     expect(dataOf('albatros_b2').structure?.limitLoadFactor).toBe(3.75);
@@ -46,6 +53,7 @@ describe('validateFlightData', () => {
     expect(dataOf('fa50').structure?.limitLoadFactor).toBe(8);
     expect(dataOf('f35').structure?.limitLoadFactor).toBe(9);
     expect(dataOf('mig29').structure?.limitLoadFactor).toBe(9);
+    expect(dataOf('b25').structure?.limitLoadFactor).toBe(3.67);
   });
 
   it('rejects a limit load factor of 1 or less', () => {

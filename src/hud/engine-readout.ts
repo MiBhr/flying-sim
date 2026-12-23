@@ -52,13 +52,28 @@ export function engineReadout(airframe: Airframe, state: AircraftStateData): Eng
     } else {
       const piston = s as PistonEngineState | undefined;
       rows = [
-        ['RPM', Math.round((piston?.shaftRadS ?? 0) * RAD_S_TO_RPM).toString()],
+        [
+          'RPM',
+          Math.round(
+            ((piston?.shaftRadS ?? 0) * RAD_S_TO_RPM) / (e.data.reductionGear ?? 1),
+          ).toString(),
+        ],
         ['Throttle', `${Math.round(lever * 100)} %`],
         ['Magnetos', master],
         ['Thrust', `${thrust} N`],
         ...(e.data.prop.pitch === 'constant_speed'
-          ? [['Prop pitch', `${(piston?.pitchM ?? 0).toFixed(2)} m`] as const]
+          ? [
+              [
+                'Prop pitch',
+                state.cockpit.feathered?.[i] === true
+                  ? 'feathered'
+                  : `${(piston?.pitchM ?? 0).toFixed(2)} m`,
+              ] as const,
+            ]
           : []),
+        ...(e.data.fuel === undefined
+          ? []
+          : [['Fuel', `${Math.round(e.data.fuel.kg - (piston?.fuelUsedKg ?? 0))} kg`] as const]),
       ];
     }
     return {

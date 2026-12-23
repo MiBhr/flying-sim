@@ -7,7 +7,7 @@ import type { PilotCommands } from './commands.js';
 import { parseAircraftFiles } from './load.js';
 import { collidersPath, modelPath, readPublicFile } from './test-files.test-helpers.js';
 
-async function airframeOf(id: 'fokker_d7' | 'pzl_los' | 'fa50'): Promise<Airframe> {
+async function airframeOf(id: 'fokker_d7' | 'pzl_los' | 'fa50' | 'b25'): Promise<Airframe> {
   const files = parseAircraftFiles(
     await readPublicFile(modelPath(id)),
     await readPublicFile(collidersPath(id)),
@@ -292,5 +292,42 @@ describe('jet cockpit (fa50)', () => {
       expect(c.brakeChute).toBe(next);
     }
     expect(initialCockpit(JET, 'air').brakeChute).toBeUndefined();
+  });
+});
+
+describe('three-axis trim and feathering (b25)', async () => {
+  const B25 = await airframeOf('b25');
+  const air = initialCockpit(B25, 'air');
+
+  it('moves the roll and yaw trims at the rate of the pitch trim, within ±1', () => {
+    let c = updateCockpit(air, { ...IDLE, trimRoll: 1, trimYaw: -1 }, B25, 1);
+    expect(c.trimRoll).toBeCloseTo(0.25, 9);
+    expect(c.trimYaw).toBeCloseTo(-0.25, 9);
+    c = updateCockpit(c, { ...IDLE, trimRoll: 1, trimYaw: -1 }, B25, 60);
+    expect([c.trimRoll, c.trimYaw]).toEqual([1, -1]);
+  });
+
+  it('a feathering button cuts its own engine; pressed again it turns the ignition back on', () => {
+    const cut = updateCockpit(air, { ...IDLE, feather: [true, false] }, B25, DT);
+    expect(cut.feathered).toEqual([true, false]);
+    expect(cut.magnetos).toEqual([false, true]);
+    const held = updateCockpit(cut, IDLE, B25, DT);
+    expect(held.feathered).toEqual([true, false]);
+    const back = updateCockpit(held, { ...IDLE, feather: [true, false] }, B25, DT);
+    expect(back.feathered).toEqual([false, false]);
+    expect(back.magnetos).toEqual([true, true]);
+  });
+
+  it('an aircraft without the devices ignores the commands', () => {
+    const c = updateCockpit(
+      initialCockpit(LOS, 'air'),
+      { ...IDLE, trimRoll: 1, trimYaw: 1, feather: [true, true] },
+      LOS,
+      DT,
+    );
+    expect(c.trimRoll).toBeUndefined();
+    expect(c.trimYaw).toBeUndefined();
+    expect(c.feathered).toBeUndefined();
+    expect(c.magnetos).toEqual([true, true]);
   });
 });

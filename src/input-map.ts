@@ -50,6 +50,18 @@ export const INPUT_MAP: InputMap = {
       type: 'axis',
       bindings: [{ negative: 'keyboard/Comma', positive: 'keyboard/Period' }],
     },
+    // aileron and rudder trim (aircraft that have them): 8 right wing down, 7 left; 0 nose right, 9 left
+    trimRoll: {
+      type: 'axis',
+      bindings: [{ negative: 'keyboard/Digit7', positive: 'keyboard/Digit8' }],
+    },
+    trimYaw: {
+      type: 'axis',
+      bindings: [{ negative: 'keyboard/Digit9', positive: 'keyboard/Digit0' }],
+    },
+    // cut an engine and feather its propeller, or let it out of feather (aircraft that can)
+    featherLeft: { type: 'button', bindings: [{ control: 'keyboard/Digit1' }] },
+    featherRight: { type: 'button', bindings: [{ control: 'keyboard/Digit2' }] },
     brakes: {
       type: 'button',
       bindings: [{ control: 'keyboard/KeyB' }, { control: 'gamepad0/button6' }],

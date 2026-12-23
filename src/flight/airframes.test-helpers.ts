@@ -14,7 +14,8 @@ export type FlyingId =
   | 'fa50'
   | 'f35'
   | 'mig29'
-  | 'cessna172';
+  | 'cessna172'
+  | 'b25';
 
 const files = new Map<string, LoadedAircraftFiles>();
 

@@ -16,6 +16,9 @@ const DEFAULT_STICK_RATE_DEG_S = 120;
 const DEFAULT_FLAP_RATE_DEG_S = 10;
 /** Share of the elevator travel a full trim input moves its neutral (assumed). */
 const TRIM_ELEVATOR_SHARE = 0.3;
+/** The same for the ailerons and rudders of an aircraft with trim in those axes (assumed). */
+const TRIM_ROLL_SHARE = 0.3;
+const TRIM_YAW_SHARE = 0.5;
 
 const KINDS: readonly ControlKind[] = [
   'aileron',
@@ -23,6 +26,8 @@ const KINDS: readonly ControlKind[] = [
   'rudder',
   'flap',
   'trim_tab',
+  'aileron_tab',
+  'rudder_tab',
   'flaperon',
   'leading_edge_flap',
   'airbrake',
@@ -66,17 +71,27 @@ function targetRad(
   }
   switch (c.kind) {
     case 'aileron':
-      return toRadians(c, -cockpit.stick.roll * c.commandSign);
+      return toRadians(
+        c,
+        -(cockpit.stick.roll + TRIM_ROLL_SHARE * (cockpit.trimRoll ?? 0)) * c.commandSign,
+      );
     case 'elevator':
       return toRadians(
         c,
         -(cockpit.stick.pitch + TRIM_ELEVATOR_SHARE * cockpit.trim) * c.commandSign,
       );
     case 'rudder':
-      return toRadians(c, -cockpit.pedals * c.commandSign);
+      return toRadians(
+        c,
+        -(cockpit.pedals + TRIM_YAW_SHARE * (cockpit.trimYaw ?? 0)) * c.commandSign,
+      );
     case 'trim_tab':
       // the tab trails opposite to the elevator bias it holds
       return toRadians(c, cockpit.trim * c.commandSign);
+    case 'aileron_tab':
+      return toRadians(c, (cockpit.trimRoll ?? 0) * c.commandSign);
+    case 'rudder_tab':
+      return toRadians(c, (cockpit.trimYaw ?? 0) * c.commandSign);
     case 'flap': {
       const notch = airframe.data.flaps?.notchesDeg[cockpit.flapNotch] ?? 0;
       return clamp(notch * DEG, c.minRad, c.maxRad);

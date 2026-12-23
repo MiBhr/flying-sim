@@ -11,6 +11,7 @@ export const AIRCRAFT = [
   { id: 'f35', label: 'Lockheed Martin F-35A "Husarz"' },
   { id: 'mig29', label: 'MiG-29A' },
   { id: 'cessna172', label: 'Cessna 172S Skyhawk SP' },
+  { id: 'b25', label: 'B-25J Mitchell "Maid in the Shade"' },
 ] as const;
 
 export type AircraftId = (typeof AIRCRAFT)[number]['id'];
@@ -18,10 +19,15 @@ export type AircraftId = (typeof AIRCRAFT)[number]['id'];
 export const DEFAULT_AIRCRAFT: AircraftId = 'fokker_d7';
 
 /**
- * Where the aircraft starts: on its wheels at its field (src/home.ts), or with ?start=air in level flight 1000 m above it.
+ * Where the aircraft starts: on its wheels at its field (src/home.ts) with ?start=ground, in level
+ * flight above it with ?start=air; without either, as is usual for the aircraft (`usual`).
  */
-export function startFromSearch(search: string): 'air' | 'ground' {
-  return new URLSearchParams(search).get('start') === 'air' ? 'air' : 'ground';
+export function startFromSearch(
+  search: string,
+  usual: 'air' | 'ground' = 'ground',
+): 'air' | 'ground' {
+  const asked = new URLSearchParams(search).get('start');
+  return asked === 'air' || asked === 'ground' ? asked : usual;
 }
 
 const QUERY_KEY = 'aircraft';

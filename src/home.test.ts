@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from './aircraft-select.js';
-import { FIELD, FIELD_LOCATION, FIELDS, fieldOf, HOME_HEADING_DEG } from './home.js';
+import { FIELD, FIELD_LOCATION, FIELDS, fieldOf, HOME_HEADING_DEG, usualStart } from './home.js';
 import { locationToWorld } from './terrain.js';
 
 describe('home runway 29 of Jelenia Góra, as mapped', () => {
@@ -74,15 +74,24 @@ describe('field of an aircraft', () => {
     expect(fieldOf('fa50')).toBe('malbork');
     expect(fieldOf('f35')).toBe('malbork');
     expect(fieldOf('mig29')).toBe('malbork');
+    expect(fieldOf('b25')).toBe('malbork');
     for (const a of AIRCRAFT.filter(
       (x) =>
         x.id !== 'albatros_b2' &&
         x.id !== 'fa50' &&
         x.id !== 'f35' &&
         x.id !== 'mig29' &&
+        x.id !== 'b25' &&
         x.id !== 'cessna172',
     )) {
       expect(fieldOf(a.id)).toBe('jelenia_gora');
+    }
+  });
+
+  it('only the B-25 starts in the air over its field by default, 800 m above the ground', () => {
+    expect(usualStart('b25')).toEqual({ kind: 'air', heightAboveGroundM: 800 });
+    for (const a of AIRCRAFT.filter((x) => x.id !== 'b25')) {
+      expect(usualStart(a.id)).toEqual({ kind: 'ground' });
     }
   });
 

@@ -55,6 +55,8 @@ In an existing clone without the submodule: `git submodule update --init`.
 | T | airbrakes out / in (FA-50, MiG-29) |
 | P | brake parachute: streamed, pressed again dropped (MiG-29) |
 | G, Z / X, , / . | gear, flaps up / down, trim nose down / up (where fitted) |
+| 7 / 8, 9 / 0 | trim left / right wing down, nose left / right (B-25) |
+| 1, 2 | feather the left / right propeller and cut its engine; pressed again out of feather, ignition on (B-25) |
 | R | reset (a whole aircraft again, debris cleared) |
 | gamepad left stick | stick, added to where the keys hold it |
 | gamepad right stick, left / right | pedals, added to where the keys hold them |
@@ -66,6 +68,18 @@ In an existing clone without the submodule: `git submodule update --init`.
 | H | look straight ahead (cockpit camera) |
 | V | force and moment vectors: main (weight, total, airflow, moments) → every source from 3 % of the weight → off |
 | PgUp / PgDn | seat up / down, ±10 cm (cockpit camera) |
+
+### Flying the B-25J "Maid in the Shade"
+
+- It starts in flight over Malbork, 800 m above the base at 180 kt (207 mph) indicated, trimmed, heading along runway 26;
+  `?start=ground` puts it on the runway. Hands off it holds height and heading.
+- Trim works in all three axes. The rpm levers (← / →) set the governors of the constant-speed propellers; the readout shows
+  the crankshaft, 2,600 rpm at most. The blower changes gear by itself at the height where the high gear gives more.
+- Limits of the manual: gear and flaps 170 mph, dive 340 mph. Stall at 27,000 lb without power 112 mph clean, 98 mph with full flaps.
+- Take-off: B releases the brakes, flaps 20° (X twice), full throttle, right pedal against the swing to the left, ease the nose up from
+  80 mph; it leaves the ground at about 110 mph.
+- One engine: 1 or 2 feathers its propeller and cuts it. The dead left engine is the worse one. To start it again press the key once more and hold N.
+- Each engine has 590 kg of fuel; what is burnt lightens the aircraft.
 
 ### Flying the FA-50
 
@@ -120,7 +134,8 @@ the Albatros B.IIa from Liberec (LKLB, the Aeroklub Liberec's grass runway 16/34
 level), 30 m in from the south-east end of the mapped runway 34 (894 m of the 1020 m strip), lined up for take-off to
 335°, down the 0.8 % slope; the FA-50, the F-35A and the MiG-29 from the fighter base at Malbork (EPMB, 6 m above sea level), 30 m
 in from the east end of the mapped concrete runway 08/26 (2750 m with its paved ends), lined up for
-take-off on runway 26, to 259°; all the others from Jelenia Góra, as follows.
+take-off on runway 26, to 259°; the B-25J in flight over the same base, 800 m above it on the same heading (`?start=ground`: on
+the runway); all the others from Jelenia Góra, as follows.
 
 The home field of the others is Jelenia Góra (EPJG, 341 m above sea level). The Fokker D.VII starts on its wheels
 on the mapped grass runway 11/29 (803 m × 50 m), 30 m in from the end of runway 29, lined up for

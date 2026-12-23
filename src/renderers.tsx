@@ -7,6 +7,7 @@ import type {
 } from '@usf/render';
 import type { ReactNode } from 'react';
 import * as albatros from './aircraft/albatros_b2/renderer.js';
+import * as b25 from './aircraft/b25/renderer.js';
 import * as bristol from './aircraft/bristol_f2b/renderer.js';
 import * as cessna172 from './aircraft/cessna172/renderer.js';
 import { createDebrisRenderer } from './aircraft/debris-renderer.js';
@@ -81,6 +82,11 @@ const AIRCRAFT_MODULES: Readonly<Record<AircraftId, AircraftModule>> = {
     assetId: cessna172.MODEL_ASSET_ID,
     asset: cessna172.MODEL_ASSET,
     create: (hooks) => cessna172.createCessna172Renderer(hooks),
+  },
+  b25: {
+    assetId: b25.MODEL_ASSET_ID,
+    asset: b25.MODEL_ASSET,
+    create: (hooks) => b25.createB25Renderer(hooks),
   },
 };
 

@@ -119,7 +119,7 @@ export function subsystemsOf(airframe: Airframe): readonly Subsystem<unknown>[] 
   return list;
 }
 
-/** Mass now: the airframe's less the fuel burnt (turbofans; the others' is left out), kg. */
+/** Mass now: the airframe's less the fuel burnt (engines with fuel data; the others' is left out), kg. */
 export function currentMassKg(airframe: Airframe, s: AircraftStateData): number {
   let burnt = 0;
   for (const e of airframe.engines) {
@@ -373,6 +373,7 @@ export function computeLoads(
       return { e, dv, massFlow, torqueNm };
     });
   const downwashMs = s.aero.downwashRad * m.speed;
+  const jetShare = airframe.data.slipstreamLift?.share ?? 1;
 
   let wingLift = 0;
   const liftDir = (() => {
@@ -399,6 +400,7 @@ export function computeLoads(
       // the crossflow around the fuselage in a sideslip (its section is the wing's)
       v = vec3Sub(v, fuselageSidewash(airframe.fuselage, strip.point, -m.velocityBody.x));
     }
+    const outside = v;
     for (const { e, dv, massFlow, torqueNm } of slip) {
       if (dv > 0 && inSlipstream(strip.point, e.thrustPoint, e.thrustDir, e.diameterM / 2)) {
         v = vec3Add(v, vec3Scale(e.thrustDir, dv));
@@ -419,7 +421,19 @@ export function computeLoads(
         v = vec3Sub(v, swirl);
       }
     }
-    const f = stripForce(strip, v, rho, deflections, slatOpening(airframe, strip, v), flow);
+    let f = stripForce(strip, v, rho, deflections, slatOpening(airframe, strip, v), flow);
+    if (strip.kind === 'wing' && jetShare < 1 && v !== outside) {
+      const free = stripForce(
+        strip,
+        outside,
+        rho,
+        deflections,
+        slatOpening(airframe, strip, outside),
+        flow,
+      );
+      const added = vec3Dot(vec3Sub(f, free), strip.normal);
+      f = vec3Sub(f, vec3Scale(strip.normal, (1 - jetShare) * added));
+    }
     // in supersonic flow the lift acts farther aft than the quarter chord
     const aft = flow === undefined ? 0 : centreShift(mach) * strip.chordM;
     const at = aft === 0 ? strip.point : vec3Add(strip.point, vec3Scale(strip.chordDir, -aft));

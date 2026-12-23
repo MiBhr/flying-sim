@@ -3,7 +3,7 @@
 // so the propeller spins up on start, runs down after a stop and windmills in a dive.
 
 import type { Vec3 } from '@usf/core';
-import { type PistonEngineData, pistonData } from '../aircraft-data.js';
+import { type BlowerGear, type PistonEngineData, pistonData } from '../aircraft-data.js';
 import type { Airframe, EngineElement } from '../airframe.js';
 import { propellerForces } from '../elements/propeller.js';
 import { vec3Cross, vec3Dot, vec3Length, vec3Scale } from '../math.js';
@@ -18,6 +18,8 @@ export interface PistonEngineState {
   readonly pitchM: number;
   /** Propeller thrust of the last update, N (instruments). */
   readonly thrustN: number;
+  /** Fuel burnt since the start, kg; only with fuel data. */
+  readonly fuelUsedKg?: number;
   /** Torque the propeller absorbed in the last update, N·m (drives the slipstream swirl). */
   readonly propTorqueNm: number;
 }
@@ -29,6 +31,8 @@ const DEFAULT_CRANK_TIMEOUT_S = 6;
 /** Friction and compression torque of a stopped-fuel engine, share of the rated torque (assumed). */
 const FRICTION_STATIC = 0.04;
 const FRICTION_VISCOUS = 0.08;
+/** Turning rate of the blades to and from feather, deg/s (assumed). */
+const DEFAULT_FEATHER_RATE_DEG_S = 10;
 /** Governor: pitch rate per unit relative rpm error, m/s (assumed). */
 const GOVERNOR_GAIN_M_S = 4;
 /** Propeller normal force: share of the crossflow momentum the disc turns (assumed). */
@@ -39,12 +43,36 @@ function gaggFerrar(sigma: number): number {
   return Math.max(0, 1.132 * sigma - 0.132);
 }
 
-function altitudeFactor(engine: PistonElement, rho: number, rhoRated: number): number {
+/** Full power at density `rho` over the rated power. */
+function altitudeFactor(engine: PistonElement, rho: number): number {
   const law = engine.data.altitudeLaw;
   if (law === 'unsupercharged') {
     return gaggFerrar(rho / SEA_LEVEL_DENSITY);
   }
+  if ('blowerGears' in law) {
+    return Math.max(...law.blowerGears.map((g) => blowerGearFactor(engine.data, g, rho)));
+  }
+  return heldTo(law.ratedAltitudeM, rho);
+}
+
+/** Power held up to the rated altitude, falling with the density above it. */
+function heldTo(ratedAltitudeM: number, rho: number): number {
+  const rhoRated = isaDensity(ratedAltitudeM);
   return rho >= rhoRated ? 1 : gaggFerrar(rho / rhoRated);
+}
+
+function blowerGearFactor(data: PistonEngineData, gear: BlowerGear, rho: number): number {
+  return (gear.powerKw / data.powerKw) * heldTo(gear.ratedAltitudeM, rho);
+}
+
+/** The supercharger gear in use at density `rho`, from 0 (low); 0 without a choice of gears. */
+export function blowerGearAt(data: PistonEngineData, rho: number): number {
+  const law = data.altitudeLaw;
+  if (law === 'unsupercharged' || !('blowerGears' in law)) {
+    return 0;
+  }
+  const factors = law.blowerGears.map((g) => blowerGearFactor(data, g, rho));
+  return factors.indexOf(Math.max(...factors));
 }
 
 function isaDensity(altitudeM: number): number {
@@ -121,10 +149,6 @@ export function createPistonEngine(
   const n = index + 1;
   const ratedRadS = e.data.rpmRated * RPM_TO_RAD_S;
   const ratedTorque = (e.data.powerKw * 1000) / ratedRadS;
-  const rhoRated =
-    e.data.altitudeLaw === 'unsupercharged'
-      ? SEA_LEVEL_DENSITY
-      : isaDensity(e.data.altitudeLaw.ratedAltitudeM);
   const catchRadS = (e.data.start?.catchRpm ?? DEFAULT_CATCH_RPM) * RPM_TO_RAD_S;
   const crankTimeout = e.data.start?.crankTimeoutS ?? DEFAULT_CRANK_TIMEOUT_S;
   const starterTorque = e.data.start?.starterTorqueNm ?? 0.5 * ratedTorque;
@@ -147,9 +171,41 @@ export function createPistonEngine(
   const combustionTorque = (s: PistonEngineState, ctx: SubsystemContext): number => {
     const throttle = ctx.cockpit.throttle[index] ?? 0;
     const setting = e.data.idleFraction + (1 - e.data.idleFraction) * throttle;
-    const lapse = altitudeFactor(e, ctx.air.densityKgM3, rhoRated);
+    const lapse = altitudeFactor(e, ctx.air.densityKgM3);
     const speed = Math.max(0, s.shaftRadS) / ratedRadS;
     return ratedTorque * setting * lapse * Math.max(0, 2 - speed) * airframe.data.calibration.power;
+  };
+
+  const fuelLeft = (s: PistonEngineState): boolean =>
+    e.data.fuel === undefined || (s.fuelUsedKg ?? 0) < e.data.fuel.kg;
+
+  /** Fuel flow at the power the engine gives, kg/s. */
+  const fuelFlow = (torqueNm: number, shaftRadS: number): number => {
+    if (e.data.fuel === undefined) {
+      return 0;
+    }
+    const kw = (Math.max(0, torqueNm) * shaftRadS) / 1000;
+    const [cruise, full] = e.data.fuel.sfcKgKwh;
+    const share = Math.min(1, Math.max(0, (kw / e.data.powerKw - 0.6) / 0.4));
+    return ((cruise + (full - cruise) * share) * kw) / 3600;
+  };
+
+  /** Circumference at 0.75 R: a blade angle β there is a geometric pitch `station · tan β`. */
+  const station = 2 * Math.PI * 0.375 * e.diameterM;
+  /** The pitch on its way to feather or, let out of it, back into the governor's range. */
+  const featherMove = (pitchM: number, feathered: boolean, dt: number): number | undefined => {
+    if (prop.pitch !== 'constant_speed' || prop.featherPitchM === undefined) {
+      return undefined;
+    }
+    const target = feathered ? prop.featherPitchM : prop.pitchRangeM[1];
+    if (!feathered && pitchM <= target) {
+      return undefined;
+    }
+    const step = ((prop.featherRateDegS ?? DEFAULT_FEATHER_RATE_DEG_S) * Math.PI * dt) / 180;
+    const now = Math.atan(pitchM / station);
+    const to = Math.atan(target / station);
+    const next = now + Math.min(step, Math.max(-step, to - now));
+    return Math.abs(to - next) < 1e-9 ? target : station * Math.tan(next);
   };
 
   const friction = (s: PistonEngineState): number =>
@@ -174,11 +230,11 @@ export function createPistonEngine(
         if (s.crankTimeS + dt > crankTimeout) {
           return { mode: 'off' as const, crankTimeS: -1 };
         }
-        return s.shaftRadS >= catchRadS
+        return s.shaftRadS >= catchRadS && fuelLeft(s)
           ? { mode: 'running' as const, crankTimeS: 0 }
           : { mode: 'cranking' as const, crankTimeS: s.crankTimeS + dt };
       case 'running':
-        return magnetos ? s : { mode: 'off' as const, crankTimeS: 0 };
+        return magnetos && fuelLeft(s) ? s : { mode: 'off' as const, crankTimeS: 0 };
     }
   };
 
@@ -208,7 +264,10 @@ export function createPistonEngine(
       const p = propeller(s, ctx);
       const shaftRadS = Math.max(0, s.shaftRadS + ((drive - p.torqueNm) / inertia) * dt);
       let pitchM = s.pitchM;
-      if (prop.pitch === 'constant_speed') {
+      const feathering = featherMove(pitchM, ctx.cockpit.feathered?.[index] === true, dt);
+      if (feathering !== undefined) {
+        pitchM = feathering;
+      } else if (prop.pitch === 'constant_speed') {
         const lever = ctx.cockpit.rpmLever[index] ?? 1;
         const target =
           (prop.rpmRange[0] + lever * (prop.rpmRange[1] - prop.rpmRange[0])) * RPM_TO_RAD_S;
@@ -226,6 +285,14 @@ export function createPistonEngine(
         pitchM,
         thrustN: p.thrustN,
         propTorqueNm: p.torqueNm,
+        ...(e.data.fuel === undefined
+          ? {}
+          : {
+              fuelUsedKg: Math.min(
+                e.data.fuel.kg,
+                (s.fuelUsedKg ?? 0) + (mode === 'running' ? fuelFlow(drive, s.shaftRadS) * dt : 0),
+              ),
+            }),
       };
     },
     loads: (s, ctx) => {

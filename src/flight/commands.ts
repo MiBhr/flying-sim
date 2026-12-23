@@ -36,6 +36,11 @@ export interface PilotCommands {
   readonly flaps: -1 | 0 | 1;
   /** Trim rate −1 … +1; +1 nose up. */
   readonly trim: number;
+  /** Trim rates −1 … +1 of the ailerons (+1 right wing down) and rudders (+1 nose right). */
+  readonly trimRoll?: number;
+  readonly trimYaw?: number;
+  /** Per engine: its feathering button, pressed in this step (propellers that can be feathered). */
+  readonly feather?: readonly boolean[];
   /** [0, 1]. */
   readonly brakes: number;
   readonly gearToggle: boolean;
@@ -75,6 +80,9 @@ export function readCommands(input: InputReader): PilotCommands {
     magnetosToggle: input.pressed('magnetos'),
     flaps: flapsDown === flapsUp ? 0 : flapsDown ? 1 : -1,
     trim: axis(input, 'trim'),
+    trimRoll: axis(input, 'trimRoll'),
+    trimYaw: axis(input, 'trimYaw'),
+    feather: [input.pressed('featherLeft'), input.pressed('featherRight')],
     brakes: input.isDown('brakes') ? 1 : 0,
     gearToggle: input.pressed('gear'),
     airbrakeToggle: input.pressed('airbrake'),

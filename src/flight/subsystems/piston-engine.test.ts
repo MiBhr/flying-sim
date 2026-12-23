@@ -4,7 +4,12 @@ import type { Airframe } from '../airframe.js';
 import { loadAirframe } from '../airframes.test-helpers.js';
 import { isa } from '../atmosphere.js';
 import { type CockpitControls, initialCockpit } from '../cockpit.js';
-import { createPistonEngine, type PistonEngineState, rotorMomentumBody } from './piston-engine.js';
+import {
+  blowerGearAt,
+  createPistonEngine,
+  type PistonEngineState,
+  rotorMomentumBody,
+} from './piston-engine.js';
 import type { Subsystem, SubsystemContext } from './subsystem.js';
 
 const D7 = await loadAirframe('fokker_d7');
@@ -180,5 +185,47 @@ describe('P-factor (asymmetric disc loading)', () => {
   it('no crossflow: no P-factor yaw', () => {
     const a = yawTorque({ x: 0, y: 0, z: -30 });
     expect(Math.abs(a.yaw)).toBeLessThan(1);
+  });
+});
+
+describe('two-speed blower, fuel and feathering (b25)', async () => {
+  const B25 = await loadAirframe('b25');
+  const data = pistonData(B25.data.engines[0] as PistonEngineData);
+  const e = engineOf(B25);
+  const cruise = { ...initialCockpit(B25, 'air'), throttle: [1, 1], rpmLever: [1, 1] };
+  const running: PistonEngineState = { ...e.init(B25), mode: 'running', shaftRadS: 150 };
+
+  it('uses the low gear near the ground and the high one above some 10,000 ft', () => {
+    expect(blowerGearAt(data, isa(0).densityKgM3)).toBe(0);
+    expect(blowerGearAt(data, isa(2000).densityKgM3)).toBe(0);
+    expect(blowerGearAt(data, isa(4200).densityKgM3)).toBe(1);
+    expect(blowerGearAt(pistonData(LOS.data.engines[0] as PistonEngineData), 1)).toBe(0);
+  });
+
+  it('burns fuel by the power it gives and stops when the tank is empty', () => {
+    const hour = run(e, running, context(cruise, 90), 10).fuelUsedKg ?? 0;
+    // take-off power: 1,268 kW at 0.45 kg/kWh
+    expect(hour * 360).toBeGreaterThan(400);
+    expect(hour * 360).toBeLessThan(650);
+    const dry = { ...running, fuelUsedKg: data.fuel?.kg ?? 0 };
+    const s = run(e, dry, context(cruise, 90), 1);
+    expect(s.mode).toBe('off');
+    expect(s.fuelUsedKg).toBe(data.fuel?.kg);
+    expect(run(engineOf(LOS), { ...running }, context(cruise, 90), 1).fuelUsedKg).toBeUndefined();
+  });
+
+  it('feathered it stops turning and hardly drags; windmilling it drags far more', () => {
+    const cut = { ...cruise, magnetos: [false, false] };
+    const windmill = run(e, running, context(cut, 80), 20);
+    const feathered = run(e, running, context({ ...cut, feathered: [true, false] }, 80), 20);
+    expect(feathered.pitchM).toBe(260);
+    expect(feathered.shaftRadS * RPM).toBeLessThan(60);
+    expect(windmill.shaftRadS * RPM).toBeGreaterThan(300);
+    expect(windmill.thrustN).toBeLessThan(5 * feathered.thrustN);
+    expect(feathered.thrustN).toBeGreaterThan(-700);
+    // let out of feather the blades go back into the governor's range and it windmills again
+    const out = run(e, feathered, context({ ...cut, feathered: [false, false] }, 80), 25);
+    expect(out.pitchM).toBeLessThanOrEqual(12);
+    expect(out.shaftRadS * RPM).toBeGreaterThan(300);
   });
 });

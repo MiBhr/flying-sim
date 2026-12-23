@@ -159,8 +159,8 @@ export const FIELDS: Readonly<Record<FieldId, Field>> = {
 };
 
 /**
- * The field an aircraft starts from: the Albatros from Liberec, the FA-50, the F-35A and the
- * MiG-29 from Malbork, the Cessna 172 in the air above Bogatynia, every other from Jelenia Góra.
+ * The field an aircraft starts from: the Albatros from Liberec, the FA-50, the F-35A, the MiG-29
+ * and the B-25 from Malbork, the Cessna 172 in the air above Bogatynia, every other from Jelenia Góra.
  */
 export function fieldOf(aircraft: AircraftId): FieldId {
   switch (aircraft) {
@@ -169,12 +169,25 @@ export function fieldOf(aircraft: AircraftId): FieldId {
     case 'fa50':
     case 'f35':
     case 'mig29':
+    case 'b25':
       return 'malbork';
     case 'cessna172':
       return 'bogatynia';
     default:
       return 'jelenia_gora';
   }
+}
+
+/** Height above the ground of an aircraft that starts airborne over its field unless ?start=ground, m. */
+const USUAL_AIR_START_M: Partial<Readonly<Record<AircraftId, number>>> = { b25: 800 };
+
+/** How an aircraft starts when the address does not say. `heightAboveGroundM`: its airborne start. */
+export function usualStart(aircraft: AircraftId): {
+  readonly kind: 'air' | 'ground';
+  readonly heightAboveGroundM?: number;
+} {
+  const height = USUAL_AIR_START_M[aircraft];
+  return height === undefined ? { kind: 'ground' } : { kind: 'air', heightAboveGroundM: height };
 }
 
 /** The field of the page: from the aircraft named in its address (Jelenia Góra outside a page). */

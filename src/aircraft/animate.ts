@@ -25,6 +25,7 @@ const DOOR_TRAVEL = 0.25;
 const FLAME_MIN = 0.02;
 
 const restPose = new WeakMap<Object3D, Quaternion>();
+const restPlace = new WeakMap<Object3D, Vector3>();
 const turn = new Quaternion();
 
 function rotate(node: Object3D | undefined, axis: Vector3, angleRad: number): void {
@@ -37,6 +38,19 @@ function rotate(node: Object3D | undefined, axis: Vector3, angleRad: number): vo
     restPose.set(node, rest);
   }
   node.quaternion.copy(rest).multiply(turn.setFromAxisAngle(axis, angleRad));
+}
+
+/** Moves `node` by `metres` along one of its own axes from its rest place. */
+function slide(node: Object3D | undefined, axis: Vector3, metres: number): void {
+  if (node === undefined) {
+    return;
+  }
+  let rest = restPlace.get(node);
+  if (rest === undefined) {
+    rest = node.position.clone();
+    restPlace.set(node, rest);
+  }
+  node.position.copy(axis).applyQuaternion(node.quaternion).multiplyScalar(metres).add(rest);
 }
 
 export function animateAircraft(
@@ -79,20 +93,26 @@ export function animateAircraft(
       blades.visible = !spinning;
     }
   });
-  for (const leg of fsim.gear.legs) {
+  fsim.gear.legs.forEach((leg, i) => {
     const r = leg.retract;
     if (r !== undefined) {
       rotate(nodes[r.node], AXES[r.axis] ?? X, (1 - outputs.gearExtension) * r.retractedRad);
     }
     for (const door of leg.doors) {
-      const open = Math.min(1, outputs.gearExtension / DOOR_TRAVEL);
+      const shutAgain = door.transit ? (1 - outputs.gearExtension) / DOOR_TRAVEL : 1;
+      const open = Math.min(1, outputs.gearExtension / DOOR_TRAVEL, shutAgain);
       rotate(nodes[door.node], AXES[door.axis] ?? X, open * door.maxRad);
     }
     if (leg.steer !== undefined) {
       // the axis points up the leg: positive turns the wheel left
       rotate(nodes[leg.steer.node], AXES[leg.steer.axis] ?? X, -outputs.steerRad);
     }
-  }
+    if (leg.oleo !== undefined) {
+      // the tyre's share of the leg's travel is not drawn
+      const compressed = Math.min(leg.strutTravelM, outputs.gearCompressionM[i] ?? 0);
+      slide(nodes[leg.oleo.node], AXES[leg.oleo.axis] ?? X, compressed);
+    }
+  });
 }
 
 /** Every node `animateAircraft` moves, looked up by name (missing ones left out). */
@@ -113,6 +133,7 @@ export function animatedNodes(
       ...(l.retract ? [l.retract.node] : []),
       ...l.doors.map((d) => d.node),
       ...(l.steer ? [l.steer.node] : []),
+      ...(l.oleo ? [l.oleo.node] : []),
     ]),
   ];
   const out: Record<string, Object3D> = {};

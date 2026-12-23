@@ -36,12 +36,21 @@ describe('readCommands', () => {
       magnetosToggle: false,
       flaps: 0,
       trim: 0,
+      trimRoll: 0,
+      trimYaw: 0,
+      feather: [false, false],
       brakes: 0,
       gearToggle: false,
       airbrakeToggle: false,
       brakeChute: false,
       reset: false,
     });
+  });
+
+  it('maps the roll and yaw trims and one feathering button to each engine', () => {
+    const c = readCommands(reader({ trimRoll: -1, trimYaw: 1 }, [], ['featherRight']));
+    expect([c.trimRoll, c.trimYaw]).toEqual([-1, 1]);
+    expect(c.feather).toEqual([false, true]);
   });
 
   it('maps axes and buttons', () => {

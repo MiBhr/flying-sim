@@ -13,6 +13,9 @@ const CONTROL_KINDS = [
   'rudder',
   'flap',
   'trim_tab',
+  // tabs that only show the roll and yaw trim of an aircraft that has them
+  'aileron_tab',
+  'rudder_tab',
   // of a fly-by-wire aircraft: moved by its flight control computer only
   'flaperon',
   'leading_edge_flap',
@@ -90,6 +93,8 @@ export interface FsimTurn {
   readonly axis: string;
   /** Rotation from the rest pose: a door fully open, a steered wheel at full travel. */
   readonly maxRad: number;
+  /** A door open only while the leg moves: shut again with the leg down. */
+  readonly transit?: true;
 }
 
 export interface FsimGearLeg {
@@ -108,6 +113,8 @@ export interface FsimGearLeg {
   /** Doors of the leg's bay that the file gives an angle for: closed in the rest pose. */
   readonly doors: readonly FsimTurn[];
   readonly steer?: FsimTurn;
+  /** Node that slides up the leg as the strut is compressed. */
+  readonly oleo?: { readonly node: string; readonly axis: string };
 }
 
 export interface FsimMassLine {
@@ -276,6 +283,7 @@ function turnOf(d: Doc, path: string, angleKey: string): FsimTurn {
     node: str(d, 'node', path),
     axis: str(d, 'axis', path),
     maxRad: num(d, angleKey, path) * DEG,
+    ...(d.transit === true ? { transit: true as const } : {}),
   };
 }
 
@@ -326,6 +334,14 @@ function gearLeg(d: Doc, path: string): FsimGearLeg {
     ...(d.steer === undefined
       ? {}
       : { steer: turnOf(obj(d, 'steer', path), `${path}steer.`, 'max_deg') }),
+    ...(d.oleo === undefined
+      ? {}
+      : {
+          oleo: {
+            node: str(obj(d, 'oleo', path), 'node', `${path}oleo.`),
+            axis: str(obj(d, 'oleo', path), 'axis', `${path}oleo.`),
+          },
+        }),
   };
   if (d.retract === undefined) {
     return leg;

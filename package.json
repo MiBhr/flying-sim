@@ -17,6 +17,7 @@
     "test": "vitest run",
     "model:check": "node tools/aircraft/fokker_ev_stec/validate.mjs",
     "model:check:albatros_b2": "node tools/aircraft/albatros_b2/validate.mjs",
+    "model:check:b25": "node tools/aircraft/b25/validate.mjs",
     "model:check:bristol_f2b": "node tools/aircraft/bristol_f2b/validate.mjs",
     "model:check:cessna172": "node tools/aircraft/cessna172/validate.mjs",
     "model:check:fa50": "node tools/aircraft/fa50/validate.mjs",

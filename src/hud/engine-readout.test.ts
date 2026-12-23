@@ -17,8 +17,24 @@ import {
 const d7 = await loadAirframe('fokker_d7');
 const los = await loadAirframe('pzl_los');
 const jet = await loadAirframe('fa50');
+const b25 = await loadAirframe('b25');
 
 describe('engineReadout', () => {
+  it('b25: crankshaft rpm through the reduction gear, fuel left, a feathered propeller', () => {
+    const s = initialState(b25, 'air');
+    const rows = engineReadout(b25, {
+      ...s,
+      cockpit: { ...s.cockpit, feathered: [true, false] },
+      subsystems: {
+        ...s.subsystems,
+        engine_2: { ...(s.subsystems.engine_2 as object), shaftRadS: 153.15, fuelUsedKg: 90 },
+      },
+    });
+    expect(rows[0]?.rows).toContainEqual(['Prop pitch', 'feathered']);
+    expect(rows[1]?.rows).toContainEqual(['RPM', '2600']);
+    expect(rows[1]?.rows).toContainEqual(['Fuel', '501 kg']);
+  });
+
   it('a propeller or engine mount broken off: the engine reads BROKEN', () => {
     const s = initialState(los, 'air');
     const rows = engineReadout(los, { ...s, damage: { ...s.damage, broken: ['Prop_2'] } });

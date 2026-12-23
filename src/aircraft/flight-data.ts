@@ -4,6 +4,7 @@
 import type { AircraftId } from '../aircraft-select.js';
 import type { AircraftFlightData } from '../flight/aircraft-data.js';
 import { FLIGHT_DATA as albatrosB2 } from './albatros_b2/flight.js';
+import { FLIGHT_DATA as b25 } from './b25/flight.js';
 import { FLIGHT_DATA as cessna172 } from './cessna172/flight.js';
 import { FLIGHT_DATA as f35 } from './f35/flight.js';
 import { FLIGHT_DATA as fa50 } from './fa50/flight.js';
@@ -19,4 +20,5 @@ export const FLIGHT_DATA: Partial<Readonly<Record<AircraftId, AircraftFlightData
   f35,
   mig29,
   cessna172,
+  b25,
 };

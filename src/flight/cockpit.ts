@@ -1,9 +1,10 @@
 // Layer 2 (spec §5.2, §7.7): the positions of the cockpit controls, moved by the commands at the
 // rates a hand moves them. An input the aircraft has no device for does nothing.
 
-import { isTurbofan } from './aircraft-data.js';
+import { type EngineData, isTurbofan } from './aircraft-data.js';
 import type { Airframe } from './airframe.js';
 import type { PilotCommands } from './commands.js';
+import type { ControlKind } from './fsim.js';
 
 export interface CockpitControls {
   /** [−1, 1], signs of `PilotCommands`: the held stick plus the stick axes. */
@@ -24,6 +25,11 @@ export interface CockpitControls {
   readonly flapNotch: number;
   /** [−1, 1]; +1 nose up. Stays 0 without a trim device. */
   readonly trim: number;
+  /** [−1, 1]; +1 right wing down, +1 nose right. Undefined without a trim device in that axis. */
+  readonly trimRoll?: number;
+  readonly trimYaw?: number;
+  /** Per engine: its propeller is feathered or on its way there. Undefined where it cannot be. */
+  readonly feathered?: readonly boolean[];
   readonly brakes: number;
   /** Set on a ground start; released by the first brake command. Holds `brakes` at 1. */
   readonly parkingBrake: boolean;
@@ -63,7 +69,20 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function hasTrim(airframe: Airframe): boolean {
-  return airframe.controls.some((c) => c.kind === 'trim_tab');
+  return hasControl(airframe, 'trim_tab');
+}
+
+function hasControl(airframe: Airframe, kind: ControlKind): boolean {
+  return airframe.controls.some((c) => c.kind === kind);
+}
+
+function canFeather(e: EngineData | undefined): boolean {
+  return (
+    e !== undefined &&
+    !isTurbofan(e) &&
+    e.prop.pitch === 'constant_speed' &&
+    e.prop.featherPitchM !== undefined
+  );
 }
 
 export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): CockpitControls {
@@ -75,6 +94,11 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
       : {}),
     ...(airframe.data.engines.some(isTurbofan) ? { afterburnerGate: false } : {}),
     ...(airframe.data.brakeChute === undefined ? {} : { brakeChute: 'stowed' as const }),
+    ...(hasControl(airframe, 'aileron_tab') ? { trimRoll: 0 } : {}),
+    ...(hasControl(airframe, 'rudder_tab') ? { trimYaw: 0 } : {}),
+    ...(airframe.data.engines.some(canFeather)
+      ? { feathered: new Array<boolean>(n).fill(false) }
+      : {}),
     stick: { pitch: 0, roll: 0 },
     stickHeld: { pitch: 0, roll: 0 },
     pedals: 0,
@@ -102,6 +126,12 @@ export function updateCockpit(
   const notches = data.flaps?.notchesDeg.length ?? 1;
   const toggleMagnetos = cmd.magnetosToggle;
   const parkingBrake = c.parkingBrake && cmd.brakes === 0;
+  // the feathering button of an engine cuts it too; pressed again it lets the blades out of feather
+  // and the ignition back on, for the starter
+  const featherPressed = (i: number) => cmd.feather?.[i] === true && canFeather(data.engines[i]);
+  const feathered = c.feathered?.map((f, i) => (featherPressed(i) ? !f : f));
+  const trimmed = (now: number, rate: number | undefined) =>
+    clamp(now + (rate ?? 0) * TRIM_RATE_PER_S * dt, -1, 1);
   const spring = data.linkages?.springCentred;
   /** Where the keys move a control to; one with centring springs goes back when they are let go. */
   const moved = (now: number, rate: number, keyRatePerS: number) => {
@@ -175,7 +205,12 @@ export function updateCockpit(
         ? clamp(r + cmd.rpm * RPM_LEVER_RATE_PER_S * dt, 0, 1)
         : r;
     }),
-    magnetos: c.magnetos.map((m) => !cmd.engineStop && (toggleMagnetos ? !m : m)),
+    ...(feathered === undefined ? {} : { feathered }),
+    ...(c.trimRoll === undefined ? {} : { trimRoll: trimmed(c.trimRoll, cmd.trimRoll) }),
+    ...(c.trimYaw === undefined ? {} : { trimYaw: trimmed(c.trimYaw, cmd.trimYaw) }),
+    magnetos: c.magnetos.map((m, i) =>
+      featherPressed(i) ? feathered?.[i] !== true : !cmd.engineStop && (toggleMagnetos ? !m : m),
+    ),
     starter: c.starter.map(() => cmd.engineStart),
     flapNotch: clamp(c.flapNotch + cmd.flaps, 0, notches - 1),
     trim: hasTrim(airframe) ? clamp(c.trim + cmd.trim * TRIM_RATE_PER_S * dt, -1, 1) : 0,

@@ -36,12 +36,30 @@ export interface ExtraDragData extends Sourced {
   readonly tag?: 'gear';
 }
 
-export type AltitudeLaw = 'unsupercharged' | { readonly ratedAltitudeM: number };
+/** Full power in one gear of a supercharger's drive, held up to its rated altitude. */
+export interface BlowerGear {
+  readonly powerKw: number;
+  readonly ratedAltitudeM: number;
+}
+
+/**
+ * How full power falls with height. A supercharger with more than one gear (`blowerGears`, the
+ * lowest first) runs in the gear that gives the most power at the height flown.
+ */
+export type AltitudeLaw =
+  | 'unsupercharged'
+  | { readonly ratedAltitudeM: number }
+  | { readonly blowerGears: readonly BlowerGear[] };
 
 export interface PistonEngineData extends Sourced {
   readonly kind?: 'piston_prop';
   readonly powerKw: number;
   readonly rpmRated: number;
+  /**
+   * Propeller turns per turn of the crankshaft, for a geared engine. All speeds here are the
+   * propeller's; the instruments show the crankshaft's.
+   */
+  readonly reductionGear?: number;
   readonly altitudeLaw: AltitudeLaw;
   /** Rotary engine: the engine turns with the propeller. */
   readonly rotary: boolean;
@@ -56,6 +74,11 @@ export interface PistonEngineData extends Sourced {
     readonly crankTimeoutS?: number;
     readonly starterTorqueNm?: number;
   };
+  /**
+   * Fuel for this engine at the reference mass, kg, and its consumption, kg/(kW·h), at 60 % power
+   * or less and at full power (linear between). Without it the fuel burnt is left out.
+   */
+  readonly fuel?: { readonly kg: number; readonly sfcKgKwh: readonly [number, number] };
   readonly prop:
     | { readonly pitch: 'fixed'; readonly pitchM: number }
     | {
@@ -63,6 +86,9 @@ export interface PistonEngineData extends Sourced {
         readonly pitchM: number;
         readonly pitchRangeM: readonly [number, number];
         readonly rpmRange: readonly [number, number];
+        /** Pitch of the feathered blades and how fast the feathering pump turns them, deg/s. */
+        readonly featherPitchM?: number;
+        readonly featherRateDegS?: number;
       };
 }
 
@@ -325,6 +351,13 @@ export interface AircraftFlightData {
      */
     readonly finOffsetDeg?: number;
   };
+  /**
+   * Share of the lift that the slipstream adds to a wing strip and that a jet of finite width
+   * really gives (default 1, the whole of it). Strip theory takes the jet as wide as the wing; one
+   * no wider than the chord is long turns aside instead, and adds only a third or so (Smelt &
+   * Davies, ARC R&M 1788). It matters at take-off with powerful engines over flaps.
+   */
+  readonly slipstreamLift?: Sourced & { readonly share: number };
   /** Trim speed of the airborne start for aircraft with a trim tab. */
   readonly cruiseKmh: number;
   readonly published: readonly PublishedFigure[];

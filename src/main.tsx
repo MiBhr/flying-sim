@@ -50,7 +50,7 @@ import {
   turnedStart,
 } from './flight/system.js';
 import { GroundPicker, usePhotographs } from './ground-view.js';
-import { FIELD, FIELD_LOCATION, HOME_HEADING_DEG } from './home.js';
+import { FIELD, FIELD_LOCATION, HOME_HEADING_DEG, usualStart } from './home.js';
 import { ControlsPanel } from './hud/controls-panel.js';
 import { damageView } from './hud/damage-view.js';
 import { EnginePanel } from './hud/engine-panel.js';
@@ -132,7 +132,9 @@ const airframe =
     ? undefined
     : buildAirframe(await fetchAircraftFiles(aircraft), flightData);
 // a field without a runway (Bogatynia) is only for starting in the air
-const startKind = FIELD.airOnly === undefined ? startFromSearch(window.location.search) : 'air';
+const usual = usualStart(aircraft);
+const startKind =
+  FIELD.airOnly === undefined ? startFromSearch(window.location.search, usual.kind) : 'air';
 const yawRad = (-HOME_HEADING_DEG * Math.PI) / 180;
 const start =
   airframe === undefined
@@ -140,7 +142,12 @@ const start =
     : startKind === 'ground'
       ? onSlope(turnedStart(groundStart(airframe, ground), yawRad), ground)
       : turnedStart(
-          airStart(airframe, ground, DATUM_ALTITUDE_M, FIELD.airOnly?.heightAboveGroundM),
+          airStart(
+            airframe,
+            ground,
+            DATUM_ALTITUDE_M,
+            FIELD.airOnly?.heightAboveGroundM ?? usual.heightAboveGroundM,
+          ),
           yawRad,
         );
 const world = createWorld();

@@ -19,6 +19,7 @@ describe('aircraft selection', () => {
       'f35',
       'mig29',
       'cessna172',
+      'b25',
     ]);
   });
 
@@ -28,6 +29,12 @@ describe('aircraft selection', () => {
     expect(startFromSearch('?start=ground')).toBe('ground');
     expect(startFromSearch('?aircraft=albatros_b2&start=air')).toBe('air');
     expect(startFromSearch('?start=orbit')).toBe('ground');
+  });
+
+  it('an aircraft that usually starts in the air still starts on the ground when asked to', () => {
+    expect(startFromSearch('?aircraft=b25', 'air')).toBe('air');
+    expect(startFromSearch('?aircraft=b25&start=ground', 'air')).toBe('ground');
+    expect(startFromSearch('?aircraft=b25&start=air', 'air')).toBe('air');
   });
 
   it('reads the aircraft from the address, falling back to the default', () => {
