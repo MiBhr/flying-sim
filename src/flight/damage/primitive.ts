@@ -103,6 +103,24 @@ export function closestPoint(p: Primitive, point: Vec3): Vec3 {
   }
 }
 
+/**
+ * The point of the solid's core nearest `point`, model frame: of a capsule its axis between the
+ * cap centres, of a sphere its centre, of a box the whole box. A capsule round a fuselage has the
+ * radius of the thickest section, so its surface stands well off the tapering tail.
+ */
+export function corePoint(p: Primitive, point: Vec3): Vec3 {
+  switch (p.shape) {
+    case 'box':
+      return closestPoint(p, point);
+    case 'sphere':
+      return p.center;
+    case 'capsule': {
+      const h = capsuleHalf(p);
+      return toModel(p, { x: 0, y: clamp(toLocal(p, point).y, -h, h), z: 0 });
+    }
+  }
+}
+
 /** Box: its 8 corners; sphere and capsule: the 6 extremes of their local axes. Model frame. */
 export function corners(p: Primitive): readonly Vec3[] {
   const hx = p.size.x / 2;

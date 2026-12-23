@@ -850,14 +850,18 @@ def build_fuselage():
     # ---- markings ----------------------------------------------------------------------------
     uv = MUST["uv"]
 
-    def side_decal(s0, s1, z0, z1, rect, sx, nu=10, nv=6):
+    def side_decal(s0, s1, z0, z1, rect, sx, nu=10, nv=6, trim=0.0):
+        """`trim`: part of the empty margin left out on each side, so that a filtered view does not
+        draw the neighbouring paint of the texture along the edge."""
         def fn(i, j):
+            i, j = lerp(trim, 1.0 - trim, i), lerp(trim, 1.0 - trim, j)
             t = i if sx < 0 else 1.0 - i
             s = lerp(s0, s1, t)
             z = lerp(z0, z1, j)
             return (sx * (fus_x_at(s, z) + 0.004), -s, z)
 
         def uvf(i, j):
+            i, j = lerp(trim, 1.0 - trim, i), lerp(trim, 1.0 - trim, j)
             return (lerp(rect[0], rect[2], i), lerp(rect[1], rect[3], j))
 
         return mk.sheet(fn, nu, nv, "Mat_Markings", uvf)
@@ -865,8 +869,8 @@ def build_fuselage():
     port, stbd = [], []
     for sx, out in ((-1.0, port), (1.0, stbd)):
         out.append(side_decal(3.70, 4.22, -0.21, 0.31, uv["chequer"], sx, 8, 8))  # [booklet 724105fa]
-        out.append(side_decal(4.28, 4.58, 0.20, 0.27, uv["serial_small"], sx, 4, 2))  # "20.48" yellow
-        out.append(side_decal(4.70, 5.75, -0.16, 0.10, uv["serial"], sx, 12, 4))  # "H.1279" white
+        out.append(side_decal(4.28, 4.58, 0.20, 0.27, uv["serial_small"], sx, 4, 2, 0.05))  # "20.48" yellow
+        out.append(side_decal(4.70, 5.75, -0.16, 0.10, uv["serial"], sx, 12, 4, 0.04))  # "H.1279" white
         out.append(side_decal(6.00, 6.36, -0.13, 0.12, uv["eight"], sx, 4, 4))  # white "8" on red
     static("Fuselage_Markings_Port", "Exterior", merge(port), keep_normals=True)
     static("Fuselage_Markings_Starboard", "Exterior", merge(stbd), keep_normals=True)
@@ -1384,7 +1388,9 @@ def build():
                           nodes=[f"Wing_{w}_{sd}", f"Aileron_{w}_{sd}_Mesh"]))
     C.append(dict(name="COL_StabH_box", shape="box", nodes=["Stab_H_L", "Stab_H_R", "Elevator_L_Mesh", "Elevator_R_Mesh"]))
     C.append(dict(name="COL_StabV_box", shape="box", nodes=["Stab_V", "Rudder_Mesh"]))
-    C.append(dict(name="COL_Nose_sphere", shape="sphere", nodes=["Cowl_Nose", "Radiator", "Prop_1_Mesh"]))
+    # the engine and what is in front of it; the propeller is a part of its own
+    C.append(dict(name="COL_Nose_box", shape="box",
+                  nodes=["Cowl_Nose", "Radiator", "Engine_Crankcase", "Engine_Bank_L", "Engine_Bank_R"]))
     C.append(dict(name="COL_Gear_box", shape="box",
                   nodes=["Gear_Legs_L", "Gear_Legs_R", "Gear_Axle_Mesh", "Wheel_Main_L_Mesh", "Wheel_Main_R_Mesh"]))
     return NODES

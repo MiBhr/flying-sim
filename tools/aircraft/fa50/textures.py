@@ -10,6 +10,7 @@ import math
 import geom as G
 import numpy as np
 import paint_outlines as PO
+from lib import relief as rl
 from lib import texgen as tg
 
 # FS 595 colours of the kit's colour table, sRGB; contrast between the two greys as on the photograph
@@ -22,6 +23,10 @@ BARE_METAL = (0.700, 0.675, 0.645)
 LINE = (0.26, 0.29, 0.31)
 YELLOW = (0.74, 0.77, 0.64)  # unlit formation strips [photo_c00]
 
+CUT = (1.0, 1.0, 1.0)  # full depth in the relief maps (lib/relief.py)
+WAVE = 1.0  # unevenness of the skin (lib/relief.py)
+ROUGH, METAL = 0.62, 0.0  # of the paint, as in build.py
+
 S0, S1 = G.MAP_S
 X0, X1 = G.MAP_X
 Z0, Z1 = G.MAP_Z
@@ -30,8 +35,8 @@ Z0, Z1 = G.MAP_Z
 class Map:
     """Drawing in metres on one map (or one half of the side map)."""
 
-    def __init__(self, img, ax, sx, ay, sy):
-        self.img, self.ax, self.sx, self.ay, self.sy = img, ax, sx, ay, sy
+    def __init__(self, img, relief, ax, sx, ay, sy):
+        self.img, self.relief, self.ax, self.sx, self.ay, self.sy = img, relief, ax, sx, ay, sy
 
     def p(self, s, y):
         return ((s - self.ax) * self.sx, (y - self.ay[0]) * self.sy + self.ay[1])
@@ -43,8 +48,12 @@ class Map:
         (xa, ya), (xb, yb) = self.p(s0, y0), self.p(s1, y1)
         tg.rect(self.img, xa, ya, xb, yb, rgb, a)
 
-    def line(self, pts, a=0.55, w=0.006):
-        tg.stroke(self.img, [self.p(*q) for q in pts], max(w * self.sx, 1.1), LINE, a)
+    def line(self, pts, a=0.55, w=0.006, cut=True):
+        """A joint; cut=False: only painted."""
+        px, width = [self.p(*q) for q in pts], max(w * self.sx, 1.1)
+        tg.stroke(self.img, px, width, LINE, a)
+        if cut:
+            tg.stroke(self.relief.joint, px, max(width, 2.0), CUT, min(a + 0.25, 1.0))
 
     def box(self, s0, y0, s1, y1, r=0.04, a=0.45):
         pts = []
@@ -55,7 +64,9 @@ class Map:
         self.line(pts + pts[:1], a, 0.005)
 
     def ring(self, s, y, r, a=0.5):
-        tg.ring(self.img, *self.p(s, y), r * self.sx, max(0.005 * self.sx, 1.0), LINE, a)
+        width = max(0.005 * self.sx, 1.0)
+        tg.ring(self.img, *self.p(s, y), r * self.sx, width, LINE, a)
+        tg.ring(self.relief.joint, *self.p(s, y), r * self.sx, max(width, 2.0), CUT, a + 0.25)
 
     def disc(self, s, y, r, rgb, a=1.0):
         tg.circle(self.img, *self.p(s, y), r * self.sx, rgb, a)
@@ -68,8 +79,9 @@ class Map:
         for i in range(nx):
             for j in range(ny):
                 w, h = (s1 - s0) / nx, (y1 - y0) / ny
-                self.rect(s0 + (i + 0.12) * w, y0 + (j + 0.12) * h, s0 + (i + 0.88) * w, y0 + (j + 0.88) * h,
-                          (0.07, 0.07, 0.08), a)
+                slot = (s0 + (i + 0.12) * w, y0 + (j + 0.12) * h, s0 + (i + 0.88) * w, y0 + (j + 0.88) * h)
+                self.rect(*slot, (0.07, 0.07, 0.08), a)
+                tg.rect(self.relief.louvre, *self.p(*slot[:2]), *self.p(*slot[2:]), CUT)
 
 
 def weather(img, seed):
@@ -89,7 +101,14 @@ def weather(img, seed):
 
 def new_map(w, h):
     img = tg.canvas(w, h, (*FS36375, 1.0))
-    return img, Map(img, S0, w / (S1 - S0), (X0, 0.0), h / (X1 - X0))
+    return img, Map(img, rl.Relief(w, h), S0, w / (S1 - S0), (X0, 0.0), h / (X1 - X0))
+
+
+def finish(img, relief, seed, height_m):
+    """Colour, normal and roughness/metalness map of one paint map that shows height_m metres upwards."""
+    h, w = img.shape[:2]
+    normal, orm = rl.finish(img, relief, (S1 - S0) / w, height_m / h, seed, ROUGH, METAL, wave=WAVE)
+    return img, normal, orm
 
 
 def wing_lines(m, sg, upper):
@@ -126,6 +145,9 @@ def lerp(a, b, t):
 def stab_lines(m, sg):
     m.line([(10.98, sg * 0.97), (12.60, sg * 2.60)], 0.4)
     m.line([(12.93, sg * 0.97), (12.90, sg * 2.50)], 0.4)
+
+
+BARE_PANEL = [(10.52, 0.50), (11.05, 0.55), (12.02, 0.50), (12.02, 0.84), (11.45, 0.925), (10.52, 0.925)]
 
 
 def top_map():
@@ -168,7 +190,8 @@ def top_map():
         m.text("DANGER", 6.16, sg * 0.66, 0.035, LINE, 90, a=0.8)
         m.text("NO STEP", 12.92, sg * 0.75, 0.035, LINE, 90, a=0.8)
     # heat exchanger outlets and the bare metal panel on the right-hand side
-    m.fill([[(10.52, 0.50), (11.05, 0.55), (12.02, 0.50), (12.02, 0.84), (11.45, 0.925), (10.52, 0.925)]], BARE_METAL)
+    m.fill([BARE_PANEL], BARE_METAL)
+    tg.fill(m.relief.metal, [[m.p(*q) for q in BARE_PANEL]], CUT)
     for s in (10.95, 11.17, 11.44, 11.77):
         m.line([(s, 0.51), (s, 0.92)], 0.5)
     for s, x, r in ((10.02, 0.715, 0.155), (10.75, 0.765, 0.135)):
@@ -185,7 +208,7 @@ def top_map():
         # white field forward and to the left when seen with the nose up
         tg.chequer(img, xa, ya, xb, yb, False)
     weather(img, 5)
-    return img
+    return finish(img, m.relief, 50, X1 - X0)
 
 
 def bottom_map():
@@ -217,12 +240,12 @@ def bottom_map():
         tg.chequer(img, xa, ya, xb, yb, True)
     m.line([(0.9, 0.0), (6.5, 0.0)], 0.3)
     weather(img, 11)
-    return img
+    return finish(img, m.relief, 60, X1 - X0)
 
 
-def side_half(img, right, w, h):
+def side_half(img, relief, right, w, h):
     """One side of the aircraft; `right` is drawn so that its lettering reads from outside."""
-    m = Map(img, S0, w / (S1 - S0), (Z0, h / 2 if right else 0.0), (h / 2) / (Z1 - Z0))
+    m = Map(img, relief, S0, w / (S1 - S0), (Z0, h / 2 if right else 0.0), (h / 2) / (Z1 - Z0))
     m.fill(PO.SIDE, FS36320)
     m.rect(S0, Z0, 0.893, 0.0, RADOME)
     # longitudinal joints and frames [side view]
@@ -273,7 +296,7 @@ def side_half(img, right, w, h):
     k = dict(mirror=right)
     dk = (0.20, 0.22, 0.24)
     m.text("RESCUE", 2.58, -0.54, 0.075, dk, -20 if right else 20, a=0.9, **k)
-    m.line([(2.86, -0.42), (2.93, -0.42), (2.90, -0.34), (3.04, -0.42), (2.92, -0.52), (2.93, -0.46), (2.86, -0.46)], 0.7, 0.008)
+    m.line([(2.86, -0.42), (2.93, -0.42), (2.90, -0.34), (3.04, -0.42), (2.92, -0.52), (2.93, -0.46), (2.86, -0.46)], 0.7, 0.008, cut=False)
     m.rect(3.06, -0.575, 3.70, -0.46, (0.12, 0.12, 0.13), 0.85)
     for z in (-0.29, -0.33, -0.37, -0.41):
         m.text("FA-50GF KAI POLISH AF", 3.32, z, 0.022, dk, a=0.85, **k)
@@ -296,14 +319,17 @@ def side_half(img, right, w, h):
 
 def side_map():
     w, h = 3072, 2048
-    img = tg.canvas(w, h, (*FS36375, 1.0))
+    img, relief = tg.canvas(w, h, (*FS36375, 1.0)), rl.Relief(w, h)
     for right in (False, True):
-        half = img[h // 2:] if right else img[:h // 2]
-        full = tg.canvas(w, h, (*FS36375, 1.0))
-        side_half(full, right, w, h)
-        half[:] = full[h // 2:] if right else full[:h // 2]
+        # drawn on a full picture of its own: nothing of one side may reach into the other
+        rows = slice(h // 2, h) if right else slice(0, h // 2)
+        full, cuts = tg.canvas(w, h, (*FS36375, 1.0)), rl.Relief(w, h)
+        side_half(full, cuts, right, w, h)
+        img[rows] = full[rows]
+        for name in ("joint", "louvre", "metal"):
+            getattr(relief, name)[rows] = getattr(cuts, name)[rows]
     weather(img, 17)
-    return img
+    return finish(img, relief, 70, 2 * (Z1 - Z0))
 
 
 def displays():
@@ -384,5 +410,8 @@ def displays():
 
 def build_all():
     disp, uv = displays()
-    return {"Tex_Paint_Top": top_map(), "Tex_Paint_Bottom": bottom_map(), "Tex_Paint_Side": side_map(),
-            "Tex_Displays": disp}, {}, uv
+    out = {"Tex_Displays": disp}
+    for name, maps in (("Top", top_map()), ("Bottom", bottom_map()), ("Side", side_map())):
+        for kind, image in zip(("", "_Normal", "_ORM"), maps):
+            out[f"Tex_Paint_{name}{kind}"] = image
+    return out, {}, uv

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import time
 
 import bmesh
 import bpy
@@ -19,9 +20,11 @@ sys.path.insert(0, HERE)
 
 import cockpit  # noqa: E402
 import geom as G  # noqa: E402
+import skin  # noqa: E402
 import textures  # noqa: E402
 from lib import measure as ms  # noqa: E402
 from lib import meshkit as mk  # noqa: E402
+from lib import occlusion, surface  # noqa: E402
 
 OUT = os.path.join(HERE, "out")
 TEX_DIR = os.path.join(OUT, "textures")
@@ -39,8 +42,8 @@ BUDGET_LIMITS = {"exterior_lod0": 150000, "cockpit_lod0": 60000, "engine_bay_lod
 
 # name: (base colour sRGB, metallic, roughness, texture, box-uv tile in metres, flags)
 MATERIALS = {
-    "Mat_Khaki": ((1, 1, 1), 0.0, 0.75, "Tex_Khaki", 3.0, {}),
-    "Mat_Under_Blue": ((0.60, 0.68, 0.70), 0.0, 0.75, None, None, {}),
+    "Mat_Khaki": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
+    "Mat_Under_Blue": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
     "Mat_Interior": ((0.42, 0.45, 0.40), 0.0, 0.8, None, None, {"double_sided": True}),
     "Mat_Floor": ((0.30, 0.28, 0.24), 0.0, 0.8, None, None, {}),
     "Mat_Frame": ((0.34, 0.33, 0.22), 0.6, 0.5, None, None, {}),
@@ -91,12 +94,14 @@ def reset_scene():
 def write_textures():
     os.makedirs(TEX_DIR, exist_ok=True)
     arrays, uv, uv_dials = textures.build_all()
+    arrays.update(skin.build())
     images = {}
     for name in sorted(arrays):
         a = arrays[name]
         h, w = a.shape[:2]
         img = bpy.data.images.new(name, w, h, alpha=True)
-        img.colorspace_settings.name = "sRGB"
+        space = "Non-Color" if name in surface.RELIEF else "sRGB"
+        img.colorspace_settings.name = space
         img.alpha_mode = "STRAIGHT"
         img.pixels.foreach_set(np.ascontiguousarray(a, np.float32).ravel())
         path = os.path.join(TEX_DIR, name + ".png")
@@ -106,6 +111,7 @@ def write_textures():
         bpy.data.images.remove(img)
         img = bpy.data.images.load(path)
         img.name = name
+        img.colorspace_settings.name = space
         img.pack()
         images[name] = (img, w, h)
     return images, uv, uv_dials
@@ -127,6 +133,8 @@ def make_materials(images):
             m.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
             if flags.get("alpha"):
                 m.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+        if flags.get("skin") or name == "Mat_Markings":  # the markings are painted on the skin
+            surface.relief_nodes(m.node_tree, bsdf, images, surface.SKIN_UV if flags.get("alpha") else "UVMap")
         if "opacity" in flags:
             bsdf.inputs["Alpha"].default_value = flags["opacity"]
         m.use_backface_culling = not flags.get("double_sided", False)
@@ -192,6 +200,10 @@ def make_mesh_data(name, mesh, mats, wm_inv, cg, keep_normals):
                 src = {vi: uv for vi, uv in zip(mesh.f[i], fuv)}
                 for li in poly.loop_indices:
                     layer.data[li].uv = src[me.loops[li].vertex_index]
+            elif MATERIALS[mn][5].get("grain"):
+                loops = list(poly.loop_indices)
+                for li, uv in zip(loops, surface.grain_uv([world[me.loops[li].vertex_index] for li in loops], tile)):
+                    layer.data[li].uv = uv
             elif tile:
                 nrm = poly.normal
                 wn = wm_inv.inverted().to_3x3() @ nrm
@@ -339,19 +351,9 @@ def hull_planes(verts, faces):
     return np.array(ns), np.array(ds), c
 
 
-def max_outside(points, ns, ds):
-    worst = 0.0
-    for i in range(0, len(points), 20000):
-        worst = max(worst, float((points[i:i + 20000] @ ns.T - ds).max()))
-    return worst
-
-
-def build_hull(points):
-    """Convex hull with <= HULL_MAX_VERTS vertices that encloses the points within tolerance."""
-    dirs = fibonacci_dirs(HULL_MAX_VERTS)
-    sup = np.unique(points[np.argmax(points @ dirs.T, axis=0)], axis=0)
+def convex_hull_mesh(pts):
     bm = bmesh.new()
-    for p in sup:
+    for p in pts:
         bm.verts.new(p)
     res = bmesh.ops.convex_hull(bm, input=bm.verts)
     junk = list({
@@ -367,15 +369,32 @@ def build_hull(points):
     bm.verts.index_update()
     verts = np.array([v.co[:] for v in bm.verts])
     faces = [[v.index for v in f.verts] for f in bm.faces]
-    ns, ds, c = hull_planes(verts, faces)
-    out = max_outside(points, ns, ds)
-    if out > HULL_TOLERANCE_M * 0.5:
-        k = (out - HULL_TOLERANCE_M * 0.5) / float((ds - ns @ c).min())
-        verts = c + (verts - c) * (1 + k)
-        for v, p in zip(bm.verts, verts):
-            v.co = p
+    return bm, verts, faces
+
+
+def build_hull(points):
+    """Convex hull with <= HULL_MAX_VERTS vertices that encloses the points within tolerance.
+
+    Starts from the support points of a set of directions, then adds the visual vertex lying
+    farthest outside until every vertex is within half the tolerance. (Earlier exports scaled
+    the hull about its centre instead, which inflated the span by ~15 %.)"""
+    # half the directions the other aircraft start from: with more, Blender's convex hull left some
+    # visual vertices up to 5 cm outside, and the build stopped on its own check
+    dirs = fibonacci_dirs(HULL_MAX_VERTS // 4)
+    pts = [tuple(p) for p in np.unique(points[np.argmax(points @ dirs.T, axis=0)], axis=0)]
+    while True:
+        bm, verts, faces = convex_hull_mesh(pts)
         ns, ds, c = hull_planes(verts, faces)
-        out = max_outside(points, ns, ds)
+        worst_i, out = -1, 0.0
+        for i in range(0, len(points), 20000):
+            d = (points[i:i + 20000] @ ns.T - ds).max(axis=1)
+            j = int(d.argmax())
+            if float(d[j]) > out:
+                worst_i, out = i + j, float(d[j])
+        if out <= HULL_TOLERANCE_M * 0.5 or len(verts) >= HULL_MAX_VERTS or len(pts) > 4 * HULL_MAX_VERTS:
+            break
+        bm.free()
+        pts.append(tuple(points[worst_i]))
     if out > HULL_TOLERANCE_M:
         raise ValueError(f"COL_Hull: visual vertices up to {out:.4f} m outside (tol {HULL_TOLERANCE_M})")
     if len(verts) > HULL_MAX_VERTS:
@@ -552,6 +571,7 @@ def main():
             for poly in ob.data.polygons:
                 poly.use_smooth = True
             ob.data.set_sharp_from_angle(angle=math.radians(n["mesh"].smooth_angle))
+            surface.skin_uv(skin, name, ob, cgv)
         objs[name] = ob
         ex = dict(n["extras"])
         if n["hidden"]:
@@ -560,6 +580,10 @@ def main():
             ex["lod"] = 0
         node_extras[name] = ex
     bpy.context.view_layer.update()
+
+    t0 = time.time()
+    occlusion.write_all({k: objs[k] for k, v in N.items() if v["kind"] == "mesh"})
+    print(f"OCCLUSION {time.time() - t0:.0f} s")
 
     # ---- triangle counts, LODs -----------------------------------------------------------------
     tris = {"Exterior": [0, 0, 0], "Cockpit": [0, 0, 0], "Engine_Bay": [0, 0, 0]}
@@ -627,6 +651,7 @@ def main():
     bpy.context.view_layer.update()
     dme = decimated(cob, 0.25, "Cockpit_LOD1")
     cob.data = dme
+    occlusion.activate(dme)  # the merge keeps the attribute but forgets that it is the one to export
     bpy.data.meshes.remove(cme)
     objs["Cockpit_LOD1"] = cob
     node_extras["Cockpit_LOD1"] = {"lod": 1}

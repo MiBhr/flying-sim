@@ -43,7 +43,7 @@ describe('nodePositions', () => {
 describe('meshPositions', () => {
   it.each([
     ['fokker_d7', 116],
-    ['pzl_los', 115],
+    ['pzl_los', 118],
   ])('COL_Hull of %s has %i unique points', async (id, count) => {
     const glb = readGlb(await readPublicFile(collidersPath(id)));
     expect(meshPositions(glb, 'COL_Hull')).toHaveLength(count);

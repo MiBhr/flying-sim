@@ -28,6 +28,8 @@ in seconds instead of the full EEVEE picture):
 | `cockpit.py` | tandem cockpit: tub, panels, displays, head-up display, seats, controls |
 | `paint_outlines.py` | outlines of the two-tone camouflage, traced from the top and side views |
 | `textures.py` | the three paint maps (top, bottom, sides) and the cockpit display atlas |
+| `lib/relief.py` | relief, roughness and wear of the paint maps (see "Surface") |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `build.py` | materials, node contract, LODs, `extras.fsim`, checks, `.blend` |
 | `export.py` | glTF export of the two files to `public/models/fa50/` |
 | `render.py` | review renders to `docs/renders/fa50_*.png` |
@@ -91,6 +93,27 @@ rounded corners between the intakes, concave upper surface of the strake).
 - No external stores: 5001 is modelled clean with empty wingtip launchers, as drawn.
 - The depth of the intake ducts is painted in three steps from white to dark, standing in for the
   missing light in there.
+
+## Surface
+
+Every joint, access cover, ring and louvre that `textures.py` draws on a paint map is cut into a depth map as
+well; `lib/relief.py` turns that into `Tex_Paint_*_Normal` (half the size of the paint map) and
+`Tex_Paint_*_ORM` (G roughness, B metalness, R unused; a quarter of the size), on the same UVs.
+
+| what | value | source |
+|---|---|---|
+| place of joints, covers and louvres | as on the paint maps | see "Numbers and sources" |
+| depth of a joint / a louvre | 1.2 mm / 6 mm | assumed; joints are drawn wider than real ones |
+| unevenness of the skin | 0.8 mm over about 0.45 m | assumed |
+| dirt | darker by up to 10 % beside the joints and behind them along the airflow | assumed |
+| roughness | 0.62 with patches of ±0.07, dull where dirty | assumed |
+| bare panel by the heat exchangers | metal, roughness 0.36 | panel as on the paint map; roughness assumed |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest, in `COLOR_0`
+(`extras.color0 = "occlusion"` on every material: the application takes it off the light of the sky and the
+ground only, a plain viewer multiplies the colour by it). Glass, symbols and flames shade nothing.
+
+Textures 121 MB decoded with mipmaps (limit 128 MB), visual file 12.5 MB.
 
 ## Mass budget
 

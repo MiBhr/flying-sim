@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'rea
 import type { Part } from '../../flight/damage/parts.js';
 import { AircraftState } from '../../flight/state.js';
 import { setCraftShadows } from '../shadows.js';
+import { setCraftFiltering } from '../texture-filtering.js';
 import { useAircraftAnimation } from '../use-animation.js';
 import { animateCockpit } from './cockpit-view.js';
 import { createDisplays, type Displays } from './displays.js';
@@ -44,6 +45,7 @@ export function createF35Renderer(options: F35RendererOptions = {}): RendererCom
       const nodes = bindNodes(model.node);
       showLod(model.scene, 0);
       setCraftShadows(model.scene);
+      setCraftFiltering(model.scene);
       const eye = pointInModel(model.scene, nodes.Pt_Eye, 'Pt_Eye');
       return {
         nodes,

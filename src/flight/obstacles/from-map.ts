@@ -7,8 +7,8 @@ import type { MapTrees, Tree } from '../../trees.js';
 import { type Obstacle, type ObstacleField, obstacleBounds } from './field.js';
 
 /**
- * Tree shapes as fractions of the tree's height (y) and crown diameter (x, z), read off the unit
- * tree geometry: the crown's centre and half-sizes, and the trunk's radius. The rigid trunk
+ * Tree shapes as fractions of the tree's height (y) and crown diameter (x, z), read off the
+ * unit-sized tree models: the crown's centre and half-sizes, and the trunk's radius. The rigid trunk
  * reaches the crown's centre (assumed: above it the wood is thin enough to go through).
  */
 const TREE_SHAPE = {
@@ -18,6 +18,18 @@ const TREE_SHAPE = {
 
 export function treeObstacles(tree: Tree): Obstacle[] {
   const s = TREE_SHAPE[tree.kind];
+  const crown: Obstacle = {
+    kind: 'crown',
+    center: { x: tree.x, y: tree.y + s.crownY * tree.heightM, z: tree.z },
+    radii: {
+      x: s.crownRxz * tree.crownM,
+      y: s.crownRy * tree.heightM,
+      z: s.crownRxz * tree.crownM,
+    },
+  };
+  if (tree.bush === true) {
+    return [crown];
+  }
   return [
     {
       kind: 'trunk',
@@ -25,15 +37,7 @@ export function treeObstacles(tree: Tree): Obstacle[] {
       heightM: s.crownY * tree.heightM,
       radiusM: s.trunkR * tree.crownM,
     },
-    {
-      kind: 'crown',
-      center: { x: tree.x, y: tree.y + s.crownY * tree.heightM, z: tree.z },
-      radii: {
-        x: s.crownRxz * tree.crownM,
-        y: s.crownRy * tree.heightM,
-        z: s.crownRxz * tree.crownM,
-      },
-    },
+    crown,
   ];
 }
 

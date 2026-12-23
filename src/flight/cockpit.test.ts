@@ -43,6 +43,7 @@ const IDLE: PilotCommands = {
   brakes: 0,
   gearToggle: false,
   airbrakeToggle: false,
+  brakeChute: false,
   reset: false,
 };
 
@@ -222,6 +223,15 @@ describe('stick keys', () => {
   });
 });
 
+const CHUTE = {
+  attachNode: 'Pt_Chute',
+  areaM2: 17,
+  cd: 1,
+  openingS: 1.5,
+  weakLinkN: 82_000,
+  source: 'test',
+};
+
 describe('jet cockpit (fa50)', () => {
   const DT = 1 / 60;
   const run = (
@@ -269,5 +279,18 @@ describe('jet cockpit (fa50)', () => {
     expect(c.airbrake).toBe(0);
     const d7 = updateCockpit(initialCockpit(D7, 'air'), { ...IDLE, airbrakeToggle: true }, D7, DT);
     expect(d7.airbrake).toBeUndefined();
+  });
+
+  it('the brake parachute is streamed, then dropped for good; aircraft without one have none', () => {
+    const mig = { ...JET, data: { ...JET.data, brakeChute: CHUTE } };
+    let c = initialCockpit(mig, 'air');
+    expect(c.brakeChute).toBe('stowed');
+    for (const next of ['streamed', 'dropped', 'dropped']) {
+      c = updateCockpit(c, { ...IDLE, brakeChute: true }, mig, DT);
+      expect(c.brakeChute).toBe(next);
+      c = updateCockpit(c, IDLE, mig, DT);
+      expect(c.brakeChute).toBe(next);
+    }
+    expect(initialCockpit(JET, 'air').brakeChute).toBeUndefined();
   });
 });

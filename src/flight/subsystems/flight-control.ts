@@ -18,6 +18,7 @@ export interface FlightControlState {
   readonly rollRad: number;
   readonly yawRad: number;
   readonly leadingEdgeRad: number;
+  readonly flapRad: number;
   readonly droopRad: number;
   readonly airbrakeRad: number;
   /** Speedbrake of an aircraft without panels: rudders outboard, flaperons up, rad. */
@@ -96,6 +97,9 @@ function travel(airframe: Airframe, kind: string): readonly [number, number] {
     : [Math.max(...cs.map((c) => c.minRad)), Math.min(...cs.map((c) => c.maxRad))];
 }
 
+/** Width in Mach number over which `highMach` limits replace the others (assumed). */
+const LIMIT_BLEND_MACH = 0.03;
+
 /** Leading-edge flap schedule of the F-16 (NASA TP-1538): 1.38·α − 9.05·q/p + 1.45, deg. */
 export function leadingEdgeDeg(alphaDeg: number, qOverP: number): number {
   return 1.38 * alphaDeg - 9.05 * qOverP + 1.45;
@@ -159,6 +163,10 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
   const brakeFlaperon = brakeEffect('flaperon', () => -1);
   const elevator = travel(airframe, 'elevator');
   const flaperon = travel(airframe, 'flaperon');
+  const aileronNeutral = (d.aileronNeutralDeg ?? 0) * DEG;
+  const tailRoll = (d.tailRollDeg ?? 0) * DEG;
+  const tailRollPower = controlPower(airframe, 'elevator', (p) => Math.abs(p.x), izz);
+  const rollTravel = Math.min(flaperon[1] - aileronNeutral, aileronNeutral - flaperon[0]);
   const rudder = travel(airframe, 'rudder');
   const leading = travel(airframe, 'leading_edge_flap');
   const airbrake = travel(airframe, 'airbrake');
@@ -167,7 +175,7 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
   const direct = (stick: number): number =>
     stick >= 0 ? stick * elevator[0] : -stick * elevator[1];
 
-  const schedules = (ctx: SubsystemContext) => {
+  const schedules = (ctx: SubsystemContext, leadingDown: boolean) => {
     const v = ctx.kinematics.velocityBody;
     const q = 0.5 * ctx.air.densityKgM3 * ctx.airspeedMs ** 2;
     const alpha = ctx.airspeedMs < 1 ? 0 : Math.atan2(-v.y, -v.z);
@@ -178,15 +186,22 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
     const brake = ctx.cockpit.airbrake ?? 0;
     // surfaces used as a brake: their load stays what it is at this dynamic pressure
     const brakeShare = brake * Math.min(1, FULL_SPEEDBRAKE_Q / Math.max(q, 1));
+    const mach = ctx.airspeedMs / ctx.air.speedOfSoundMs;
+    const notch = airframe.data.flaps?.notchesDeg[ctx.cockpit.flapNotch] ?? 0;
+    const sw = d.leadingEdgeSwitch;
+    const leadingEdgeRad =
+      sw === undefined
+        ? clamp(leadingEdgeDeg(alpha / DEG, q / ctx.air.pressurePa) * DEG, leading[0], leading[1])
+        : notch > 0 ||
+            (mach <= sw.maxMach && alpha / DEG >= (leadingDown ? sw.upAlphaDeg : sw.downAlphaDeg))
+          ? leading[1]
+          : leading[0];
     const steerShare = clamp((fast - ctx.airspeedMs * 3.6) / (fast - slow), 0.05, 1);
     return {
       alpha,
       q,
-      leadingEdgeRad: clamp(
-        leadingEdgeDeg(alpha / DEG, q / ctx.air.pressurePa) * DEG,
-        leading[0],
-        leading[1],
-      ),
+      leadingEdgeRad,
+      flapRad: notch * DEG,
       droopRad: clamp(down * d.droopDeg * DEG, 0, flaperon[1]),
       airbrakeRad: brake * airbrake[1],
       brakeRudderRad: brakeShare * (d.speedBrake?.rudderDeg ?? 0) * DEG,
@@ -204,6 +219,7 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       rollRad: 0,
       yawRad: 0,
       leadingEdgeRad: 0,
+      flapRad: 0,
       droopRad: 0,
       airbrakeRad: 0,
       brakeRudderRad: 0,
@@ -211,7 +227,7 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       steerRad: 0,
     }),
     update: (s, ctx, dt) => {
-      const { alpha, q, ...targets } = schedules(ctx);
+      const { alpha, q, ...targets } = schedules(ctx, s.leadingEdgeRad > 0);
       const eased = (from: number, to: number, fullDeg: number) => {
         const step = (fullDeg * DEG * dt) / SPEEDBRAKE_TIME_S;
         return clamp(to, from - step, from + step);
@@ -239,7 +255,7 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
           pitchTrimRad: pitchRad,
           rollTrimRad: 0,
           pitchRad,
-          rollRad: stick.roll * Math.min(flaperon[1], -flaperon[0]),
+          rollRad: stick.roll * rollTravel,
           yawRad: -pedals * rudder[1],
         };
       }
@@ -253,18 +269,24 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       const up = motion.upBody;
       const n = motion.specificForceBody.y / G0;
       const hold = Math.sqrt(Math.max(0, 1 - up.z * up.z));
-      const maxG = ctx.cockpit.gearLever === 'down' ? d.gearDownMaxG : d.maxG;
+      const fast =
+        d.highMach === undefined
+          ? 0
+          : clamp((mach - d.highMach.mach) / LIMIT_BLEND_MACH + 0.5, 0, 1);
+      const limitAt = (low: number, high: number | undefined) => low + fast * ((high ?? low) - low);
+      const maxG =
+        ctx.cockpit.gearLever === 'down' ? d.gearDownMaxG : limitAt(d.maxG, d.highMach?.maxG);
+      const minG = limitAt(d.minG, d.highMach?.minG);
+      const alphaMaxDeg = limitAt(d.alphaMaxDeg, d.highMach?.alphaMaxDeg);
       const asked =
-        stick.pitch >= 0
-          ? hold + stick.pitch * (maxG - hold)
-          : hold + stick.pitch * (hold - d.minG);
+        stick.pitch >= 0 ? hold + stick.pitch * (maxG - hold) : hold + stick.pitch * (hold - minG);
       const gOverV = G0 / speed;
       const turning = gOverV * (n - up.y);
       // the load factor follows the rate of the angle of attack: ṅ = Lα·(V/g)·α̇
       const liftRate = power(lift) / speed;
       const gain = Math.min(LOAD_FACTOR_GAIN_MAX, LOAD_FACTOR_BANDWIDTH / liftRate);
       const wanted = turning + gOverV * gain * (asked - n);
-      const rateMax = ALPHA_LIMIT_GAIN * (d.alphaMaxDeg * DEG - alpha) + turning;
+      const rateMax = ALPHA_LIMIT_GAIN * (alphaMaxDeg * DEG - alpha) + turning;
       const rateMin = ALPHA_LIMIT_GAIN * (d.alphaMinDeg * DEG - alpha) + turning;
       const rate = ctx.kinematics.omegaBody.x;
       // the angle of attack that makes up for the lift the speedbrake surfaces take, as they move
@@ -293,15 +315,25 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
       const rollRate = -ctx.kinematics.omegaBody.z;
       const rollAsked = stick.roll * d.rollRateDegS * DEG;
       const rollError = rollAsked - rollRate;
-      const rollGain = ROLL_BANDWIDTH / power(roll);
-      const limit = Math.min(flaperon[1], -flaperon[0]);
+      const tailShare = s.leadingEdgeRad > 0 ? 0 : tailRoll / rollTravel;
+      const rollPower = power(roll) + tailShare * power(tailRollPower);
+      const rollGain = ROLL_BANDWIDTH / rollPower;
+      const fade = d.aileronFade;
+      const limit =
+        fade === undefined
+          ? rollTravel
+          : rollTravel +
+            (fade.toDeg * DEG - rollTravel) *
+              clamp((alpha / DEG - fade.alphaDeg[0]) / (fade.alphaDeg[1] - fade.alphaDeg[0]), 0, 1);
       const rollTrimRad = clamp(
         s.rollTrimRad + rollGain * ROLL_INTEGRAL * rollError * dt,
         -limit,
         limit,
       );
       const rollRad = clamp(
-        rollTrimRad + rollGain * rollError + (rollAsked * rollHold) / speed,
+        rollTrimRad +
+          rollGain * rollError +
+          ((rollAsked * rollHold) / speed) * (power(roll) / rollPower),
         -limit,
         limit,
       );
@@ -324,7 +356,7 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
     },
     // the trim solver looks for the elevator angle itself, given as the stick's direct travel
     steady: (_s, ctx) => {
-      const { alpha: _alpha, q: _q, ...scheduled } = schedules(ctx);
+      const { alpha: _alpha, q: _q, ...scheduled } = schedules(ctx, false);
       const pitchRad = direct(ctx.cockpit.stick.pitch);
       return {
         ...scheduled,
@@ -338,9 +370,11 @@ export function createFlightControl(airframe: Airframe): Subsystem<FlightControl
     outputs: (s) => ({
       'command:elevator': s.pitchRad,
       'command:roll': s.rollRad,
+      'command:tail_roll': s.leadingEdgeRad > 0 ? 0 : (s.rollRad / rollTravel) * tailRoll,
       'command:rudder': s.yawRad,
       'command:leading_edge_flap': s.leadingEdgeRad,
-      'command:droop': s.droopRad,
+      'command:flap': s.flapRad,
+      'command:droop': s.droopRad + aileronNeutral,
       'command:airbrake': s.airbrakeRad,
       'command:brake_rudder': s.brakeRudderRad,
       'command:brake_flaperon': s.brakeFlaperonRad,

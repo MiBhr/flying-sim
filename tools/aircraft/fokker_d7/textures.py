@@ -140,10 +140,9 @@ def build_all():
     marks, uv = markings()
     dials, uv_dials = dials_atlas()
     out = {
-        "Tex_Lozenge": lozenge(1024, LOZ_UPPER, 5),
-        "Tex_Lozenge_Under": lozenge(1024, LOZ_LOWER, 6),
         "Tex_Wood_Prop": tg.streaked(256, (0.50, 0.30, 0.14), (0.10, 0.07, 0.04), 5, stripes=6),
         "Tex_Wood_Ply": tg.streaked(256, (0.64, 0.48, 0.30), (0.06, 0.05, 0.04), 9),
+        "Tex_Wood_Strut": np.transpose(tg.streaked(256, (0.46, 0.30, 0.18), (0.08, 0.06, 0.04), 13), (1, 0, 2)),
         "Tex_Markings": marks,
         "Tex_Dials": dials,
     }

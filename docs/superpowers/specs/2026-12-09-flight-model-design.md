@@ -364,6 +364,8 @@ a reason to widen the range.
   and flung the aircraft up. The solver matches Bullet at 60 Hz (slides, nose-overs, a 1 m drop,
   a wingtip strike; `hull-contact.test.ts`). A hull contact is reported (for the crash check
   below) where its normal impulse is not zero, with the point's normal speed before the step.
+  While retractable gear is not down and locked, `COL_Hull` (built on the extended wheels) is
+  replaced by the extreme drawn points of every part but the gear and legs (`hullGearUp`).
 - **Crash**: the flight ends when
   - a hull point (not a gear leg) hits the ground with a normal speed above
     `crash.airframe_impact_ms` (default 2 m/s), or

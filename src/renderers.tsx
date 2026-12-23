@@ -8,11 +8,13 @@ import type {
 import type { ReactNode } from 'react';
 import * as albatros from './aircraft/albatros_b2/renderer.js';
 import * as bristol from './aircraft/bristol_f2b/renderer.js';
+import * as cessna172 from './aircraft/cessna172/renderer.js';
 import { createDebrisRenderer } from './aircraft/debris-renderer.js';
 import * as f35 from './aircraft/f35/renderer.js';
 import * as fa50 from './aircraft/fa50/renderer.js';
 import * as fokkerD7 from './aircraft/fokker_d7/renderer.js';
 import * as fokker from './aircraft/fokker_ev_stec/renderer.js';
+import * as mig29 from './aircraft/mig29/renderer.js';
 import * as pzlLos from './aircraft/pzl_los/renderer.js';
 import type { AircraftId } from './aircraft-select.js';
 import type { CockpitPoints } from './cockpit-camera.js';
@@ -69,6 +71,16 @@ const AIRCRAFT_MODULES: Readonly<Record<AircraftId, AircraftModule>> = {
     assetId: fa50.MODEL_ASSET_ID,
     asset: fa50.MODEL_ASSET,
     create: (hooks) => fa50.createFa50Renderer(hooks),
+  },
+  mig29: {
+    assetId: mig29.MODEL_ASSET_ID,
+    asset: mig29.MODEL_ASSET,
+    create: (hooks) => mig29.createMig29Renderer(hooks),
+  },
+  cessna172: {
+    assetId: cessna172.MODEL_ASSET_ID,
+    asset: cessna172.MODEL_ASSET,
+    create: (hooks) => cessna172.createCessna172Renderer(hooks),
   },
 };
 

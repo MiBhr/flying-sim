@@ -1243,8 +1243,9 @@ def build():
     C.append(dict(name="COL_StabH_box", shape="box",
                   nodes=["Stab_H_L", "Stab_H_R", "Elevator_L_Mesh", "Elevator_R_Mesh"]))
     C.append(dict(name="COL_StabV_box", shape="box", nodes=["Stab_V", "Rudder_Mesh"]))
-    C.append(dict(name="COL_Nose_sphere", shape="sphere",
-                  nodes=["Engine_Crankcase", "Engine_Cylinders", "Prop_1_Mesh"]))
+    # the engine; the propeller is a part of its own
+    C.append(dict(name="COL_Nose_box", shape="box",
+                  nodes=["Engine_Crankcase", "Engine_Cylinders"]))
     C.append(dict(name="COL_Radiator_box", shape="box", nodes=["Radiator"]))
     C.append(dict(name="COL_Gear_box", shape="box",
                   nodes=["Gear_Legs_L", "Gear_Legs_R", "Axle_Fairing", "Gear_Axle_Mesh",

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import time
 
 import bmesh
 import bpy
@@ -21,6 +22,7 @@ import cockpit  # noqa: E402
 import geom as G  # noqa: E402
 import textures  # noqa: E402
 from lib import measure as ms  # noqa: E402
+from lib import occlusion  # noqa: E402
 from lib import meshkit as mk  # noqa: E402
 
 OUT = os.path.join(HERE, "out")
@@ -39,9 +41,9 @@ BUDGET_LIMITS = {"exterior_lod0": 150000, "cockpit_lod0": 60000, "engine_bay_lod
 
 # name: (base colour sRGB, metallic, roughness, texture, box-uv tile in metres, flags)
 MATERIALS = {
-    "Mat_Paint_Top": ((1, 1, 1), 0.0, 0.62, "Tex_Paint_Top", None, {}),
-    "Mat_Paint_Bottom": ((1, 1, 1), 0.0, 0.62, "Tex_Paint_Bottom", None, {}),
-    "Mat_Paint_Side": ((1, 1, 1), 0.0, 0.62, "Tex_Paint_Side", None, {}),
+    "Mat_Paint_Top": ((1, 1, 1), 0.0, 0.62, "Tex_Paint_Top", None, {"relief": True}),
+    "Mat_Paint_Bottom": ((1, 1, 1), 0.0, 0.62, "Tex_Paint_Bottom", None, {"relief": True}),
+    "Mat_Paint_Side": ((1, 1, 1), 0.0, 0.62, "Tex_Paint_Side", None, {"relief": True}),
     "Mat_Paint_Plain": ((0.655, 0.695, 0.722), 0.0, 0.62, None, None, {}),
     "Mat_Canopy_Frame": ((0.655, 0.695, 0.722), 0.0, 0.6, None, None, {}),
     "Mat_Aerial_Grey": ((0.60, 0.63, 0.65), 0.0, 0.6, None, None, {}),
@@ -94,6 +96,9 @@ def reset_scene():
     return scene
 
 
+RELIEF = ("_Normal", "_ORM")  # maps that go with a paint map (lib/relief.py): data, not colour
+
+
 def write_textures():
     os.makedirs(TEX_DIR, exist_ok=True)
     arrays, uv, uv_dials = textures.build_all()
@@ -102,7 +107,8 @@ def write_textures():
         a = arrays[name]
         h, w = a.shape[:2]
         img = bpy.data.images.new(name, w, h, alpha=True)
-        img.colorspace_settings.name = "sRGB"
+        space = "Non-Color" if name.endswith(RELIEF) else "sRGB"
+        img.colorspace_settings.name = space
         img.alpha_mode = "STRAIGHT"
         img.pixels.foreach_set(np.ascontiguousarray(a, np.float32).ravel())
         path = os.path.join(TEX_DIR, name + ".png")
@@ -112,9 +118,24 @@ def write_textures():
         bpy.data.images.remove(img)
         img = bpy.data.images.load(path)
         img.name = name
+        img.colorspace_settings.name = space
         img.pack()
         images[name] = (img, w, h)
     return images, uv, uv_dials
+
+
+def relief_nodes(tree, bsdf, normal_image, orm_image):
+    """Relief, roughness (G) and metalness (B) of a paint map, on the same UVs as its colour."""
+    new, link = tree.nodes.new, tree.links.new
+    normal, orm = new("ShaderNodeTexImage"), new("ShaderNodeTexImage")
+    normal.image, orm.image = normal_image, orm_image
+    bump = new("ShaderNodeNormalMap")
+    link(normal.outputs["Color"], bump.inputs["Color"])
+    link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    split = new("ShaderNodeSeparateColor")
+    link(orm.outputs["Color"], split.inputs["Color"])
+    link(split.outputs["Green"], bsdf.inputs["Roughness"])
+    link(split.outputs["Blue"], bsdf.inputs["Metallic"])
 
 
 def make_materials(images):
@@ -133,6 +154,8 @@ def make_materials(images):
             m.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
             if flags.get("alpha"):
                 m.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+            if flags.get("relief"):
+                relief_nodes(m.node_tree, bsdf, images[tex + "_Normal"][0], images[tex + "_ORM"][0])
         if "opacity" in flags:
             bsdf.inputs["Alpha"].default_value = flags["opacity"]
         m.use_backface_culling = not flags.get("double_sided", False)
@@ -352,12 +375,9 @@ def max_outside(points, ns, ds):
     return worst
 
 
-def build_hull(points):
-    """Convex hull with <= HULL_MAX_VERTS vertices that encloses the points within tolerance."""
-    dirs = fibonacci_dirs(HULL_MAX_VERTS)
-    sup = np.unique(points[np.argmax(points @ dirs.T, axis=0)], axis=0)
+def convex_hull_mesh(pts):
     bm = bmesh.new()
-    for p in sup:
+    for p in pts:
         bm.verts.new(p)
     res = bmesh.ops.convex_hull(bm, input=bm.verts)
     junk = list({
@@ -373,15 +393,30 @@ def build_hull(points):
     bm.verts.index_update()
     verts = np.array([v.co[:] for v in bm.verts])
     faces = [[v.index for v in f.verts] for f in bm.faces]
-    ns, ds, c = hull_planes(verts, faces)
-    out = max_outside(points, ns, ds)
-    if out > HULL_TOLERANCE_M * 0.5:
-        k = (out - HULL_TOLERANCE_M * 0.5) / float((ds - ns @ c).min())
-        verts = c + (verts - c) * (1 + k)
-        for v, p in zip(bm.verts, verts):
-            v.co = p
+    return bm, verts, faces
+
+
+def build_hull(points):
+    """Convex hull with <= HULL_MAX_VERTS vertices that encloses the points within tolerance.
+
+    Starts from the support points of a set of directions, then adds the visual vertex lying
+    farthest outside until every vertex is within half the tolerance. (Scaling the hull about its
+    centre instead made it up to half a metre too large here.)"""
+    dirs = fibonacci_dirs(HULL_MAX_VERTS // 2)
+    pts = [tuple(p) for p in np.unique(points[np.argmax(points @ dirs.T, axis=0)], axis=0)]
+    while True:
+        bm, verts, faces = convex_hull_mesh(pts)
         ns, ds, c = hull_planes(verts, faces)
-        out = max_outside(points, ns, ds)
+        worst_i, out = -1, 0.0
+        for i in range(0, len(points), 20000):
+            d = (points[i:i + 20000] @ ns.T - ds).max(axis=1)
+            j = int(d.argmax())
+            if float(d[j]) > out:
+                worst_i, out = i + j, float(d[j])
+        if out <= HULL_TOLERANCE_M * 0.5 or len(verts) >= HULL_MAX_VERTS or len(pts) > 4 * HULL_MAX_VERTS:
+            break
+        bm.free()
+        pts.append(tuple(points[worst_i]))
     if out > HULL_TOLERANCE_M:
         raise ValueError(f"COL_Hull: visual vertices up to {out:.4f} m outside (tol {HULL_TOLERANCE_M})")
     if len(verts) > HULL_MAX_VERTS:
@@ -570,6 +605,10 @@ def main():
         node_extras[name] = ex
     bpy.context.view_layer.update()
 
+    t0 = time.time()
+    occlusion.write_all({k: objs[k] for k, v in N.items() if v["kind"] == "mesh"})
+    print(f"OCCLUSION {time.time() - t0:.0f} s")
+
     # ---- triangle counts, LODs -----------------------------------------------------------------
     tris = {"Exterior": [0, 0, 0], "Cockpit": [0, 0, 0], "Engine_Bay": [0, 0, 0], "Gear_Wells": [0, 0, 0]}
     lod_nodes = {1: [], 2: []}
@@ -635,6 +674,7 @@ def main():
     cob.matrix_world = Matrix.Identity(4)
     bpy.context.view_layer.update()
     dme = decimated(cob, 0.25, "Cockpit_LOD1")
+    occlusion.activate(dme)  # the merge keeps the attribute but forgets that it is the one to export
     cob.data = dme
     bpy.data.meshes.remove(cme)
     objs["Cockpit_LOD1"] = cob

@@ -2,10 +2,11 @@
 // aircraft and drawn on its debris. Pure: nodes are matched to parts by where their meshes sit.
 
 import { type Quat, quatRotateVec3, type Vec3 } from '@usf/core';
+import type { HullPoints } from '../airframe.js';
 import { type Glb, meshPositions } from '../glb.js';
 import { vec3Normalize } from '../math.js';
 import type { Part, PartKind, PartModel } from './parts.js';
-import { contains } from './primitive.js';
+import { contains, corners } from './primitive.js';
 
 /** The model groups whose children are matched to parts (the cockpit stays with the fuselage). */
 export const PART_NODE_GROUPS: readonly string[] = ['Exterior', 'Engine_Bay'];
@@ -40,7 +41,7 @@ export function nodesByPart(
   nodes: readonly { readonly name: string; readonly centre: Vec3 }[],
   parts: readonly Part[],
 ): ReadonlyMap<string, readonly string[]> {
-  // a propeller's primitive is the disc's sphere, which holds the engine as well: the propeller
+  // a propeller's primitive may be the disc's sphere, which holds the engine as well: the propeller
   // takes its own node (`Prop_n`, with its LODs) by name, the other parts claim by position
   const claimants = CLAIM_ORDER.filter((kind) => kind !== 'prop')
     .flatMap((kind) => parts.filter((p) => p.kind === kind))
@@ -177,10 +178,41 @@ export function partMeshes(glb: Glb, discs: ReadonlySet<string>): readonly PartM
   return out;
 }
 
-/** Each part with `drawn`: the extreme vertices of the meshes that go with it (`nodesByPart`). */
+/**
+ * Contact points with the gear away: the extreme vertices of everything drawn but the gear and its
+ * legs, and the primitive's corners of a part with nothing drawn.
+ */
+export function gearUpHull(model: PartModel): HullPoints {
+  const owner = new Map<Vec3, number>();
+  model.parts.forEach((p, i) => {
+    if (p.kind !== 'gear' && p.kind !== 'leg') {
+      for (const v of p.drawn ?? corners(p.primitive)) {
+        owner.set(v, i);
+      }
+    }
+  });
+  const points = extremeVertices([...owner.keys()]);
+  return { points, part: points.map((v) => owner.get(v) ?? 0) };
+}
+
+/**
+ * Each part with `drawn`: the extreme vertices of the meshes that go with it (`nodesByPart`); the
+ * fuselage: of the meshes no other part takes that sit in it (its skin, cowlings, glazing), not
+ * of the struts and wires that stay round it.
+ */
 export function withDrawnPoints(model: PartModel, meshes: readonly PartMesh[]): PartModel {
   const byName = new Map(meshes.map((m) => [m.name, m]));
-  const byPart = nodesByPart(meshes, model.parts);
+  const byPart = new Map(nodesByPart(meshes, model.parts));
+  const root = model.parts.find((p) => p.kind === 'root');
+  if (root !== undefined) {
+    const taken = new Set([...byPart.values()].flat());
+    byPart.set(
+      root.id,
+      meshes
+        .filter((m) => !taken.has(m.name) && contains(root.primitive, m.centre))
+        .map((m) => m.name),
+    );
+  }
   return {
     ...model,
     parts: model.parts.map((p) => {

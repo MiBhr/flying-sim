@@ -9,6 +9,7 @@ import math
 
 import geom as G
 import numpy as np
+from lib import relief as rl
 from lib import texgen as tg
 
 # sRGB tones, relative to each other as on the photographs of 3501 and 3502 (no paint chart is public)
@@ -21,6 +22,10 @@ DARK = (0.235, 0.242, 0.255)  # dark fields
 LINE = (0.225, 0.232, 0.245)
 STENCIL = (0.720, 0.735, 0.745)
 
+CUT = (1.0, 1.0, 1.0)  # full depth in the relief maps (lib/relief.py)
+WAVE = 0.5  # unevenness of the skin (lib/relief.py)
+ROUGH, METAL = 0.55, 0.15  # of the paint, as in build.py
+
 S0, S1 = G.MAP_S
 X0, X1 = G.MAP_X
 Z0, Z1 = G.MAP_Z
@@ -29,8 +34,8 @@ Z0, Z1 = G.MAP_Z
 class Map:
     """Drawing in metres on one map (or one half of the side map)."""
 
-    def __init__(self, img, ax, sx, ay, sy):
-        self.img, self.ax, self.sx, self.ay, self.sy = img, ax, sx, ay, sy
+    def __init__(self, img, relief, ax, sx, ay, sy):
+        self.img, self.relief, self.ax, self.sx, self.ay, self.sy = img, relief, ax, sx, ay, sy
 
     def p(self, s, y):
         return ((s - self.ax) * self.sx, (y - self.ay[0]) * self.sy + self.ay[1])
@@ -42,8 +47,12 @@ class Map:
         (xa, ya), (xb, yb) = self.p(s0, y0), self.p(s1, y1)
         tg.rect(self.img, xa, ya, xb, yb, rgb, a)
 
-    def line(self, pts, a=0.55, w=0.006):
-        tg.stroke(self.img, [self.p(*q) for q in pts], max(w * self.sx, 1.1), LINE, a)
+    def line(self, pts, a=0.55, w=0.006, cut=True):
+        """A joint; cut=False: only painted."""
+        px, width = [self.p(*q) for q in pts], max(w * self.sx, 1.1)
+        tg.stroke(self.img, px, width, LINE, a)
+        if cut:
+            tg.stroke(self.relief.joint, px, max(width, 2.0), CUT, min(a + 0.25, 1.0))
 
     def box(self, s0, y0, s1, y1, r=0.04, a=0.45):
         pts = []
@@ -54,7 +63,9 @@ class Map:
         self.line(pts + pts[:1], a, 0.005)
 
     def ring(self, s, y, r, a=0.5):
-        tg.ring(self.img, *self.p(s, y), r * self.sx, max(0.005 * self.sx, 1.0), LINE, a)
+        width = max(0.005 * self.sx, 1.0)
+        tg.ring(self.img, *self.p(s, y), r * self.sx, width, LINE, a)
+        tg.ring(self.relief.joint, *self.p(s, y), r * self.sx, max(width, 2.0), CUT, a + 0.25)
 
     def disc(self, s, y, r, rgb, a=1.0):
         tg.circle(self.img, *self.p(s, y), r * self.sx, rgb, a)
@@ -67,8 +78,9 @@ class Map:
         for i in range(nx):
             for j in range(ny):
                 w, h = (s1 - s0) / nx, (y1 - y0) / ny
-                self.rect(s0 + (i + 0.12) * w, y0 + (j + 0.12) * h, s0 + (i + 0.88) * w, y0 + (j + 0.88) * h,
-                          (0.07, 0.07, 0.08), a)
+                slot = (s0 + (i + 0.12) * w, y0 + (j + 0.12) * h, s0 + (i + 0.88) * w, y0 + (j + 0.88) * h)
+                self.rect(*slot, (0.07, 0.07, 0.08), a)
+                tg.rect(self.relief.louvre, *self.p(*slot[:2]), *self.p(*slot[2:]), CUT)
 
 
 def weather(img, seed):
@@ -89,7 +101,14 @@ def weather(img, seed):
 
 def new_map(w, h):
     img = tg.canvas(w, h, (*BODY, 1.0))
-    return img, Map(img, S0, w / (S1 - S0), (X0, 0.0), h / (X1 - X0))
+    return img, Map(img, rl.Relief(w, h), S0, w / (S1 - S0), (X0, 0.0), h / (X1 - X0))
+
+
+def finish(img, relief, seed, height_m):
+    """Colour, normal and roughness/metalness map of one paint map that shows height_m metres upwards."""
+    h, w = img.shape[:2]
+    normal, orm = rl.finish(img, relief, (S1 - S0) / w, height_m / h, seed, ROUGH, METAL, wave=WAVE)
+    return img, normal, orm
 
 
 def saw(p, q, tooth, depth):
@@ -190,7 +209,7 @@ def top_map():
         m.louvre(7.3, y0 + 0.03, 7.9, y0 + 0.22, 9, 1, 0.7)
     m.louvre(5.95, 1.36, 6.5, 1.55, 7, 2, 0.6)  # right side only [top view]
     weather(img, 5)
-    return img
+    return finish(img, m.relief, 50, X1 - X0)
 
 
 def bottom_map():
@@ -222,7 +241,7 @@ def bottom_map():
         m.fill([[(12.2, sg * 1.22), (12.34, sg * 1.16), (12.34, sg * 1.28)]], STENCIL, 0.8)
     m.line([(6.3, 0.0), (10.7, 0.0)], 0.3)
     weather(img, 11)
-    return img
+    return finish(img, m.relief, 60, X1 - X0)
 
 
 def fin_s(z, share):
@@ -245,9 +264,9 @@ def stencil_digits(m, text, s, z, h, right, slope):
             m.rect(ss - 0.013, zz + h * 0.34, ss + 0.013, zz + h * 0.56, FIN)
 
 
-def side_half(img, right, w, h):
+def side_half(img, relief, right, w, h):
     """One side of the aircraft; `right` is drawn so that its lettering reads from outside."""
-    m = Map(img, S0, w / (S1 - S0), (Z0, h / 2 if right else 0.0), (h / 2) / (Z1 - Z0))
+    m = Map(img, relief, S0, w / (S1 - S0), (Z0, h / 2 if right else 0.0), (h / 2) / (Z1 - Z0))
     m.rect(S0, Z0, 1.25, 0.8, NOSE)
     m.line([(1.25, Z0), (1.25, 0.8)], 0.5)
     # fins: everything above their root line
@@ -287,20 +306,24 @@ def side_half(img, right, w, h):
     for s, z, r in ((3.27, 0.33, 0.085), (4.47, -0.12, 0.075)):
         m.fill([[(s - r, z + r * 0.6), (s + r, z + r * 0.6), (s, z - r)]], STENCIL)
         m.text("DANGER", s, z + r * 0.85, 0.018, STENCIL, a=0.9, **k)
-    m.line([(3.30, 0.13), (3.40, 0.18), (3.40, 0.155), (3.78, 0.155), (3.78, 0.09), (3.40, 0.09), (3.40, 0.065), (3.30, 0.13)], 0.8, 0.007)
+    m.line([(3.30, 0.13), (3.40, 0.18), (3.40, 0.155), (3.78, 0.155), (3.78, 0.09), (3.40, 0.09), (3.40, 0.065), (3.30, 0.13)], 0.8, 0.007, cut=False)
     m.text("RESCUE", 3.58, 0.122, 0.036, STENCIL, a=0.85, **k)
     m.fill([[(12.20, -0.07), (12.44, -0.07), (12.32, -0.24)]], STENCIL, 0.7)
 
 
 def side_map():
     w, h = 3072, 1536
-    img = tg.canvas(w, h, (*BODY, 1.0))
+    img, relief = tg.canvas(w, h, (*BODY, 1.0)), rl.Relief(w, h)
     for right in (False, True):
-        full = tg.canvas(w, h, (*BODY, 1.0))
-        side_half(full, right, w, h)
-        img[h // 2 if right else 0:h if right else h // 2] = full[h // 2 if right else 0:h if right else h // 2]
+        # drawn on a full picture of its own: nothing of one side may reach into the other
+        rows = slice(h // 2, h) if right else slice(0, h // 2)
+        full, cuts = tg.canvas(w, h, (*BODY, 1.0)), rl.Relief(w, h)
+        side_half(full, cuts, right, w, h)
+        img[rows] = full[rows]
+        for name in ("joint", "louvre", "metal"):
+            getattr(relief, name)[rows] = getattr(cuts, name)[rows]
     weather(img, 17)
-    return img
+    return finish(img, relief, 70, 2 * (Z1 - Z0))
 
 
 def displays():
@@ -357,5 +380,8 @@ def displays():
 
 def build_all():
     disp, uv = displays()
-    return {"Tex_Paint_Top": top_map(), "Tex_Paint_Bottom": bottom_map(), "Tex_Paint_Side": side_map(),
-            "Tex_Displays": disp}, {}, uv
+    out = {"Tex_Displays": disp}
+    for name, maps in (("Top", top_map()), ("Bottom", bottom_map()), ("Side", side_map())):
+        for kind, image in zip(("", "_Normal", "_ORM"), maps):
+            out[f"Tex_Paint_{name}{kind}"] = image
+    return out, {}, uv

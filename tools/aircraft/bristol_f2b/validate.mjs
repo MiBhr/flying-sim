@@ -246,6 +246,35 @@ function index(glb) {
   return { nodes, parent, byName, world };
 }
 
+const SKIN = ['Mat_Olive_Drab', 'Mat_Linen', 'Mat_Cowl_Grey', 'Mat_Wheel_Cover'];
+
+/** Relief, roughness and ambient occlusion: every part that should have them does (README "Surface"). */
+function checkSurface(glb) {
+  const { materials, meshes, textures, images } = glb.json;
+  const image = (t) => images[textures[t?.index]?.source]?.name;
+  for (const name of [...SKIN, 'Mat_Markings']) {
+    const m = materials.find((x) => x.name === name);
+    const pbr = m?.pbrMetallicRoughness;
+    const uv = name === 'Mat_Markings' ? 1 : 0;
+    if (image(m?.normalTexture) !== 'Tex_Skin_Normal') fail(`${name}: no Tex_Skin_Normal`);
+    if (image(pbr?.metallicRoughnessTexture) !== 'Tex_Skin_ORM') fail(`${name}: no Tex_Skin_ORM`);
+    if (uv === 0 && image(pbr?.baseColorTexture) !== 'Tex_Skin') fail(`${name}: no Tex_Skin`);
+    if ((m?.normalTexture?.texCoord ?? 0) !== uv) fail(`${name}: relief not on TEXCOORD_${uv}`);
+  }
+  for (const m of materials)
+    if (m.extras?.color0 !== 'occlusion') fail(`material ${m.name}: extras.color0 missing`);
+  for (const mesh of meshes) {
+    for (const p of mesh.primitives) {
+      const name = materials[p.material].name;
+      if (p.attributes.COLOR_0 === undefined) fail(`${mesh.name} (${name}): no occlusion`);
+      if (SKIN.includes(name) && p.attributes.TEXCOORD_0 === undefined)
+        fail(`${mesh.name} (${name}): no UVs`);
+      if (name === 'Mat_Markings' && p.attributes.TEXCOORD_1 === undefined)
+        fail(`${mesh.name}: markings without their place on the skin`);
+    }
+  }
+}
+
 /** World-space vertex positions and triangle count of a mesh node. */
 function meshWorld(glb, idx, i) {
   const node = idx.nodes[i];
@@ -726,6 +755,7 @@ function checkGeometry(glb, idx, f, meshes) {
     fail(`file size budget exceeded: ${fileMb.toFixed(1)} MB > ${lim.file_mb} MB`);
   if (Math.abs(fileMb - f.budgets?.file_mb) > 0.002)
     fail(`fsim.budgets.file_mb: ${f.budgets?.file_mb} but the file is ${fileMb.toFixed(3)} MB`);
+  checkSurface(glb);
   if ((glb.json.extensionsRequired ?? []).length)
     fail(`visual file requires extensions ${glb.json.extensionsRequired} (plain .glb only)`);
 
@@ -851,6 +881,21 @@ function checkColliders(col, f, allVisual, colBytes) {
   for (const p of allVisual)
     for (const pl of planes)
       worst = Math.max(worst, pl[0] * p[0] + pl[1] * p[1] + pl[2] * p[2] - pl[3]);
+  // and no larger than the visual mesh: the simulator rejects a hull that reaches outside its bounds
+  for (let k = 0; k < 3; k++) {
+    let [lo, hi, hullLo, hullHi] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of allVisual) {
+      lo = Math.min(lo, p[k]);
+      hi = Math.max(hi, p[k]);
+    }
+    for (const p of uniq.values()) {
+      hullLo = Math.min(hullLo, p[k]);
+      hullHi = Math.max(hullHi, p[k]);
+    }
+    const over = Math.max(lo - hullLo, hullHi - hi);
+    if (over > tol)
+      fail(`COL_Hull: reaches ${over.toFixed(3)} m outside the visual mesh along ${'xyz'[k]}`);
+  }
   if (worst > tol)
     fail(
       `COL_Hull: a visual vertex is ${(worst * 1000).toFixed(1)} mm outside (tolerance ${tol * 1000} mm)`,

@@ -29,7 +29,10 @@ byte-identical files (the colliders file's SHA-256 is stored in `extras.fsim`).
 | --- | --- |
 | `geom.py` | airframe: wing, fuselage, tail, nacelles, engines, propellers, gear, points, mass budget, colliders |
 | `cockpit.py` | interior: crew stations, instrument panel, controls, bomb bay, tanks |
-| `textures.py` | generated camouflage, markings and dial atlases |
+| `textures.py` | generated markings and dial atlases, camouflage colours |
+| `skin.py` | the skin atlas: colour, relief and roughness, drawn in metres at their place on the aircraft (see "Surface"); `python3 skin.py <dir>` writes the three images for a look (needs Pillow) |
+| `lib/skinkit.py`, `lib/surface.py` | atlas and paint layers of `skin.py`; its material nodes and UVs in Blender |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `build.py` | materials, node contract, LODs, `extras.fsim`, checks, `.blend` |
 | `export.py` | glTF export of the two files |
 | `render.py` | review renders to `docs/renders/pzl_los_*.png` |
@@ -82,6 +85,31 @@ zones of the same loft (no booleans), so their edges follow the skin exactly.
 - Lateral CG offsets from pilot-side equipment (3 mm) neglected so that left and right meshes
   mirror exactly.
 
+## Surface
+
+Khaki and light blue sheet metal (`Mat_Khaki`, `Mat_Under_Blue`) share one atlas (`skin.py`): `Tex_Skin`
+(colour, 2048 px), `Tex_Skin_Normal` (relief, 2048 px) and `Tex_Skin_ORM` (G roughness, B metalness, R unused;
+1024 px). Scale: 162 px/m on the wing's upper side, the fuselage and
+nacelle sides and the fins, 97 .. 146 elsewhere. Port and starboard use the same part of the atlas. The markings keep their own colour
+texture and take relief and roughness from the atlas through a second UV set (`TEXCOORD_1`).
+
+| what | value | source |
+|---|---|---|
+| wing ribs: rivet lines | every 0.307 m | drawing, from 2.48 m outwards; the same pitch assumed further in |
+| wing spars | 13 % and 64 % of the chord, false spar at 74 % | drawing |
+| joints of the wing's sheets | four ahead of, between and behind the spars | drawing |
+| fuselage sheet joints | eleven, s 1.70 .. 10.80 m; long joint at z 0.93 m | drawing |
+| fin spars and ribs | 2 and 5 | drawing |
+| rivet pitch | 40 mm | assumed; drawn larger than real rivets, which are smaller than a pixel |
+| fuselage frames midway between the joints, stringers | 8 a side | assumed |
+| tailplane ribs and spar, nacelle frames | | assumed |
+| fading, dirt, oil, bare metal | behind the engines, on leading edges, at the wing roots | assumed |
+| soot | behind the exhaust pipes, along the nacelles and over the wing | assumed |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest, in `COLOR_0`
+(`extras.color0 = "occlusion"` on every material: the application takes it off the light of the sky and the
+ground only, a plain viewer multiplies the colour by it). The propeller, glass and the markings shade nothing.
+
 ## Mass budget
 
 Empty 4935 kg (engines with accessories 1094, propellers 280, cowls/nacelles/oil tanks 260, wing
@@ -92,7 +120,7 @@ guns 100 and bombs 2200 kg. Inertia comes from the part boxes; the budget is in 
 ## Budgets
 
 Triangles: Exterior 86k / 31k / 10k (LOD0/1/2), Cockpit 18k / 2k, Engine_Bay 10k / 4k / 1k.
-Visual file about 6 MB, textures about 27 MB uncompressed.
+Visual file about 13 MB, textures about 69 MB uncompressed.
 
 ## Plan coverage
 

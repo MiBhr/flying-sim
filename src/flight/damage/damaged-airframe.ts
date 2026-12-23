@@ -89,30 +89,25 @@ function build(base: Airframe, model: PartModel, broken: ReadonlySet<string>): D
   });
   const hullPart: number[] = [];
   const hull: Vec3[] = [];
-  base.hull.forEach((p, i) => {
-    const pi = model.hullPart[i];
-    if (!gone(pi)) {
-      hull.push(vec3Sub(p, d));
-      hullPart.push(pi as number);
-    }
-  });
-  // a part left with too few hull points touches the ground with its primitive's corners
   model.parts.forEach((p, pi) => {
-    if (broken.has(p.id) || p.kind === 'leg' || p.kind === 'prop') {
+    if (broken.has(p.id)) {
       return;
     }
+    const own = base.hull.filter((_, i) => model.hullPart[i] === pi);
     // a gear part stands on its wheels while one of its legs does
-    if (
+    const onWheels =
       p.kind === 'gear' &&
-      model.parts.some((l) => l.kind === 'leg' && l.parent === p.id && !broken.has(l.id))
-    ) {
-      return;
+      model.parts.some((l) => l.kind === 'leg' && l.parent === p.id && !broken.has(l.id));
+    let points: readonly Vec3[] = own;
+    if (p.kind !== 'leg' && p.kind !== 'prop' && !onWheels) {
+      // The hull wraps the whole aircraft: with a part gone, what stood behind it is bare, and the
+      // hull has few points there or none. What is drawn of each part touches the ground, as on
+      // debris; without a visual model, a part with too few hull points has its primitive's corners.
+      points = p.drawn ?? (own.length < MIN_HULL_POINTS ? [...own, ...corners(p.primitive)] : own);
     }
-    if (model.hullPart.filter((h) => h === pi).length < MIN_HULL_POINTS) {
-      for (const c of corners(p.primitive)) {
-        hull.push(vec3Sub(c, d));
-        hullPart.push(pi);
-      }
+    for (const q of points) {
+      hull.push(vec3Sub(q, d));
+      hullPart.push(pi);
     }
   });
   const bodyPart: number[] = [];
@@ -154,9 +149,15 @@ function build(base: Airframe, model: PartModel, broken: ReadonlySet<string>): D
     legPart: model.legPart,
     broken,
   };
+  const stowed = hullPart.map((pi) => ['gear', 'leg'].includes(model.parts[pi]?.kind ?? ''));
+  const hullGearUp = {
+    points: hull.filter((_, i) => !stowed[i]),
+    part: hullPart.filter((_, i) => !stowed[i]),
+  };
   return {
     airframe: {
       ...base,
+      ...(base.hullGearUp === undefined ? {} : { hullGearUp }),
       massKg,
       inertiaBody: inertia,
       strips,

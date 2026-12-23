@@ -16,7 +16,14 @@ import {
   vec3Normalize,
   vec3Scale,
 } from '../math.js';
-import { closestPoint, contains, corners, type Primitive, signedDistance } from './primitive.js';
+import {
+  closestPoint,
+  contains,
+  corePoint,
+  corners,
+  type Primitive,
+  signedDistance,
+} from './primitive.js';
 
 export type PartKind = 'root' | 'wing' | 'stab_h' | 'stab_v' | 'nose' | 'prop' | 'gear' | 'leg';
 
@@ -39,8 +46,8 @@ export interface Part {
   readonly legIndex?: number;
   /**
    * The extreme points of the model's meshes that go with the part, model frame: a piece of debris
-   * touches the ground with what is drawn of it (damage model spec §5.4). None without a visual
-   * model.
+   * and a damaged aircraft touch the ground with what is drawn of them (damage model spec §4, §6).
+   * None without a visual model.
    */
   readonly drawn?: readonly Vec3[];
 }
@@ -68,6 +75,14 @@ const MIN_MASS_SHARE = 0.005;
 const SYMMETRIC_M = 0.1;
 /** Candidates within this of the nearest share a budget line, m. */
 const SHARE_TOLERANCE_M = 0.05;
+
+/** A fin further than this from a part does not stand on it, m. */
+const FIN_CLEAR_M = 0.3;
+
+/** Distance from `a` to `b`, m; ≤ 0 where they touch (from the point of `a` nearest b's centre). */
+function gapM(a: Primitive, b: Primitive): number {
+  return signedDistance(b, closestPoint(a, b.center));
+}
 
 function kindOf(name: string): PartKind | undefined {
   if (name === ROOT) {
@@ -178,8 +193,8 @@ export function mat3Add(a: Mat3, b: Mat3, k = 1): Mat3 {
 
 /**
  * Attachment point (spec §2). A side wing or tailplane panel: the centre of its inner face (the
- * root rib). Anything else: the point of the part nearest the parent's surface point nearest its
- * centre of mass.
+ * root rib). Anything else: the point of the part nearest the parent's core (`corePoint`) beside
+ * its centre of mass.
  */
 function attachPoint(p: Primitive, kind: PartKind, cg: Vec3, parent: Primitive): Vec3 {
   if (p.shape === 'box' && (kind === 'wing' || kind === 'stab_h') && Math.abs(p.center.x) > 0.3) {
@@ -189,7 +204,7 @@ function attachPoint(p: Primitive, kind: PartKind, cg: Vec3, parent: Primitive):
       return face;
     }
   }
-  return closestPoint(p, closestPoint(parent, cg));
+  return closestPoint(p, corePoint(parent, cg));
 }
 
 interface Draft {
@@ -322,6 +337,14 @@ export function buildParts(
           (w) => w.kind === 'wing' && sideOf(w.primitive.center) === side,
         );
       d.parent = mount?.id ?? ROOT;
+    } else if (d.kind === 'stab_v' && gapM(root.primitive, d.primitive) > FIN_CLEAR_M) {
+      // a fin that stands clear of the fuselage is carried by the tailplane it touches
+      d.parent =
+        nearestOf(
+          drafts,
+          d.primitive.center,
+          (h) => h.kind === 'stab_h' && gapM(h.primitive, d.primitive) < FIN_CLEAR_M,
+        )?.id ?? ROOT;
     } else if (d.kind !== 'root') {
       d.parent = ROOT;
     }

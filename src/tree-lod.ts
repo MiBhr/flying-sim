@@ -1,6 +1,6 @@
-// Two levels of detail for the trees (drawn by src/tree-renderer.tsx), as in sailtakk: within
-// NEAR_M of the camera a tree is a full model (src/tree-models.ts: limbs and leaf cards), past it
-// the low-poly unitTreeGeometry (src/far-tree.ts).
+// Two levels of detail for the trees (drawn by src/tree-renderer.tsx): within NEAR_M of the camera a
+// tree is a full model (src/tree-models.ts: limbs and leaf cards), past it one picture of that
+// model on a card (src/tree-impostors.ts).
 //
 // The split is made per tree on the GPU, so it is exact every frame and costs no CPU: both levels
 // share the viewer's position as a uniform, and each level's vertex shader moves the vertices of
@@ -8,15 +8,15 @@
 // The far level holds every tree, in static meshes per map tile; the near level only those within
 // NEAR_M + REFILL_M of where the camera was when it was last filled (TreeGrid.near), refilled when
 // the camera has moved REFILL_M across the ground. The shadow pass uses the same split
-// (customDepthMaterial), so a tree never casts both shapes or none.
+// (customDepthMaterial): only near trees are in the Sun's shadow map.
 
 import { type Material, ShaderChunk, Vector3 } from 'three';
 import type { Tree } from './trees.js';
 
 /** Within this distance of the camera (m, to the tree's foot) a tree is drawn in full. */
-export const NEAR_M = 300;
+export const NEAR_M = 80;
 /** The near trees are refilled when the camera has moved this far across the ground, m. */
-export const REFILL_M = 60;
+export const REFILL_M = 30;
 
 /** Trees by square cells, to find those near a point without visiting them all. */
 export class TreeGrid {
@@ -67,16 +67,17 @@ export interface TreeLodUniforms {
 }
 
 export function treeLodUniforms(): TreeLodUniforms {
-  return { uTreeViewer: { value: new Vector3(0, 1e6, 0) }, uTreeNearM: { value: NEAR_M } };
+  return {
+    uTreeViewer: { value: new Vector3(0, 1e6, 0) },
+    uTreeNearM: { value: NEAR_M },
+  };
 }
 
 /**
- * The vertex shader of an instanced tree material, rewritten to draw only the instances on its
- * own side of NEAR_M (`side`: 'near' or 'far'); the others go outside the clip volume.
+ * The vertex shader of an instanced near tree material, rewritten to draw only the instances within
+ * NEAR_M; the others go outside the clip volume.
  */
-export function lodVertexShader(source: string, side: 'near' | 'far'): string {
-  // far: hidden while closer than NEAR_M; near: hidden while farther
-  const sign = side === 'far' ? '1.0' : '-1.0';
+export function nearVertexShader(source: string): string {
   return source
     .replace(
       '#include <common>',
@@ -87,7 +88,7 @@ export function lodVertexShader(source: string, side: 'near' | 'far'): string {
       `#include <project_vertex>
 #ifdef USE_INSTANCING
   vec3 treeFoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-  if (${sign} * (distance(treeFoot, uTreeViewer) - uTreeNearM) < 0.0) {
+  if (distance(treeFoot, uTreeViewer) >= uTreeNearM) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
 #endif`,
@@ -95,18 +96,17 @@ export function lodVertexShader(source: string, side: 'near' | 'far'): string {
 }
 
 /**
- * Makes `material` draw only its `side` of the split. With `twoSidedLight` its double-sided cards
+ * Makes `material` draw only the trees within NEAR_M. With `twoSidedLight` its double-sided cards
  * keep their (bent) normals on both faces instead of turning them round on the back face.
  */
-export function withTreeLod<M extends Material>(
+export function onlyNear<M extends Material>(
   material: M,
   uniforms: TreeLodUniforms,
-  side: 'near' | 'far',
   twoSidedLight = false,
 ): M {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = lodVertexShader(shader.vertexShader, side);
+    shader.vertexShader = nearVertexShader(shader.vertexShader);
     if (twoSidedLight) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_begin>',
@@ -114,6 +114,6 @@ export function withTreeLod<M extends Material>(
       );
     }
   };
-  material.customProgramCacheKey = () => `tree-lod-${side}-${twoSidedLight ? 2 : 1}`;
+  material.customProgramCacheKey = () => `tree-near-${twoSidedLight ? 2 : 1}`;
   return material;
 }

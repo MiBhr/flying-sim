@@ -3,6 +3,7 @@
 
 import type { Airframe } from '../airframe.js';
 import type { EngineKind } from '../fsim.js';
+import { createBrakeChute } from './brake-chute.js';
 import { createLinkages } from './control-linkage.js';
 import { createFlightControl } from './flight-control.js';
 import { createGear } from './gear.js';
@@ -27,5 +28,6 @@ export function createSubsystems(airframe: Airframe): readonly Subsystem<unknown
     return factory(airframe, e.index);
   });
   const computer = airframe.data.flyByWire === undefined ? [] : [createFlightControl(airframe)];
-  return [...computer, ...createLinkages(airframe), ...engines, createGear(airframe)];
+  const chute = airframe.data.brakeChute === undefined ? [] : [createBrakeChute(airframe)];
+  return [...computer, ...createLinkages(airframe), ...engines, createGear(airframe), ...chute];
 }

@@ -1,10 +1,9 @@
-// Near trees (src/tree-renderer.tsx draws them within a few hundred metres of the camera): the
+// Near trees (src/tree-renderer.tsx draws them close to the camera, and pictures of them past that): the
 // look of the trees in sailtakk (sibling project: archetypes baked from ez-tree, leaf cards with an
 // alpha-tested texture, bent normals, instanced per archetype), grown here in code instead, so the
 // repository ships no third-party meshes or images and needs no new dependency.
 //
-// Each archetype is a tree of unit height and unit crown diameter standing on the origin, like
-// unitTreeGeometry (src/far-tree.ts), so an instance scales it by its crown in x and z and
+// Each archetype is a tree of unit height and unit crown diameter standing on the origin, so an instance scales it by its crown in x and z and
 // its height in y, and its crown sits where the obstacle shapes (src/flight/obstacles/
 // from-map.ts) expect it. Two parts, each one geometry:
 //   bark   — trunk and limbs, tapered tubes coloured per vertex;

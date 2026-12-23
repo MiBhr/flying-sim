@@ -34,6 +34,8 @@ export interface StripControl {
   readonly chordRatio: number;
   /** Increase of the section clMax per radian of deflection (flaps; 0 for other controls). */
   readonly clMaxPerRad: number;
+  /** Section pitching moment per radian of deflection (flaps with data for it). */
+  readonly cmPerRad?: number;
 }
 
 export interface Strip {
@@ -128,6 +130,8 @@ export interface GearLegElement {
    * speed (spec §6.9).
    */
   readonly ultimateLoadN: number;
+  /** Sink speed the leg is designed for, m/s. */
+  readonly designSinkMs: number;
   /** Broken off (damage model spec §4): no force; its wheel's hull points are not skipped. */
   readonly broken?: boolean;
   /**
@@ -147,6 +151,12 @@ export interface DownwashLink {
   readonly tailArmM: number;
   /** Strength factor k of `ε = k · 2 CL_wing / (π A)`. */
   readonly factor: number;
+}
+
+/** Ground contact points, model frame, and the index of the part each belongs to. */
+export interface HullPoints {
+  readonly points: readonly Vec3[];
+  readonly part: readonly number[];
 }
 
 export interface Airframe {
@@ -170,6 +180,11 @@ export interface Airframe {
    * bounds, or it was replaced by the part primitives' corners (damage model).
    */
   readonly hullValid: boolean;
+  /**
+   * Contact points while retractable gear is not down and locked: `COL_Hull` wraps the aircraft on
+   * its wheels, which are not there then. Without it (fixed gear, no parts) `hull` serves always.
+   */
+  readonly hullGearUp?: HullPoints;
   readonly controls: readonly FsimControl[];
   readonly downwash: DownwashLink | undefined;
   readonly nodes: ReadonlyMap<string, Vec3>;

@@ -97,6 +97,16 @@ export interface TurbofanData extends Sourced {
     readonly lightSpeed: number;
     readonly timeoutS: number;
   };
+  /**
+   * Thrust of the installed engine read from the type's own charts, N at the height it is given
+   * for; in place of the generic lapse with height and Mach number. Between the heights the thrust
+   * over the air pressure is interpolated. Rows by rising height, points by rising Mach number.
+   */
+  readonly installed?: readonly {
+    readonly altitudeM: number;
+    readonly dry: readonly (readonly [mach: number, thrustN: number])[];
+    readonly max: readonly (readonly [mach: number, thrustN: number])[];
+  }[];
 }
 
 export type EngineData = PistonEngineData | TurbofanData;
@@ -129,6 +139,11 @@ export interface CompressibilityData extends Sourced {
   readonly sweepLeDeg: number;
   /** Share of the maximum lift lost to shocks from Mach 0.95 up. */
   readonly clMaxLoss: number;
+  /**
+   * Rise of the zero-lift drag coefficient over the subsonic one, on the gross wing area, read from
+   * the type's own chart; in place of the wave drag estimated from the shape.
+   */
+  readonly dragRise?: readonly (readonly [mach: number, cd: number])[];
 }
 
 /**
@@ -178,6 +193,45 @@ export interface FlyByWireData extends Sourced {
    * other and raises the flaperons together, deg.
    */
   readonly speedBrake?: { readonly rudderDeg: number; readonly flaperonDeg: number };
+  /** Tighter limits above a Mach number. */
+  readonly highMach?: {
+    readonly mach: number;
+    readonly maxG: number;
+    readonly minG: number;
+    readonly alphaMaxDeg: number;
+  };
+  /**
+   * Leading-edge flaps that go fully down at one angle of attack and up again at a lower one, below
+   * a Mach number, and with the flaps; in place of the continuous schedule.
+   */
+  readonly leadingEdgeSwitch?: {
+    readonly downAlphaDeg: number;
+    readonly upAlphaDeg: number;
+    readonly maxMach: number;
+  };
+  /** Angle of both ailerons with the stick in the middle, deg (positive: trailing edge down). */
+  readonly aileronNeutralDeg?: number;
+  /** Aileron travel that shrinks between two angles of attack to `toDeg`, deg. */
+  readonly aileronFade?: {
+    readonly alphaDeg: readonly [number, number];
+    readonly toDeg: number;
+  };
+  /** Tailplane halves turned against each other at full roll command, deg; not with the
+   * leading-edge flaps down. */
+  readonly tailRollDeg?: number;
+}
+
+/** Brake parachute (subsystems/brake-chute.ts). */
+export interface BrakeChuteData extends Sourced {
+  /** Node the parachute's line pulls at. */
+  readonly attachNode: string;
+  readonly areaM2: number;
+  /** Drag coefficient of the open canopy on `areaM2`, in the wake of the aircraft. */
+  readonly cd: number;
+  /** From the pull of the handle to the open canopy, s. */
+  readonly openingS: number;
+  /** Load at which the weak link in the line parts, N. */
+  readonly weakLinkN: number;
 }
 
 interface PublishedBase extends Sourced {
@@ -234,6 +288,7 @@ export interface AircraftFlightData {
   readonly compressibility?: CompressibilityData;
   readonly slenderBodies?: readonly SlenderBodyData[];
   readonly flyByWire?: FlyByWireData;
+  readonly brakeChute?: BrakeChuteData;
   readonly gear: Sourced & {
     readonly brakes: boolean;
     readonly tailWheelSteering: boolean;
@@ -244,6 +299,8 @@ export interface AircraftFlightData {
     readonly notchesDeg: readonly number[];
     /** Increase of the section `clMax` at full flap, on the strips the flaps cover. */
     readonly clMaxIncrement: number;
+    /** Section pitching moment at full flap about the quarter chord (nose down: negative). */
+    readonly cmIncrement?: number;
   };
   /** Present exactly when fsim has slats. */
   readonly slats?: Sourced & {
@@ -353,6 +410,9 @@ export function validateFlightData(data: AircraftFlightData, fsim: FsimPhysics):
   }
   if (data.flyByWire !== undefined) {
     requireSource(data.flyByWire, 'flyByWire');
+  }
+  if (data.brakeChute !== undefined) {
+    requireSource(data.brakeChute, 'brakeChute');
   }
   const computed = fsim.controls.some(
     (c) => c.kind === 'flaperon' || c.kind === 'leading_edge_flap',

@@ -28,6 +28,8 @@ files are built without it). Review renders (`F35_VIEWS=nose,tail` limits the vi
 | `geom.py` | airframe, intakes, nozzle, undercarriage, doors, bays, points, mass budget, colliders |
 | `cockpit.py` | cockpit: tub, panoramic display, coaming, pedestal, seat, controls, helmet display plane |
 | `textures.py` | the three paint maps (top, bottom, sides) and the cockpit display atlas |
+| `lib/relief.py` | relief, roughness and wear of the paint maps (see "Surface") |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `build.py` | materials, node contract, LODs, `extras.fsim`, checks, `.blend` |
 | `export.py` | glTF export of the two files to `public/models/f35/` |
 | `render.py` | review renders to `docs/renders/f35_*.png` |
@@ -80,6 +82,26 @@ belly between them. The views do not show sections; they follow the front and be
 - Centre of mass at 33 % of the reference chord: assumed. The split of the empty mass is assumed; only
   the total and the fuel are published.
 - The depth of the intake ducts is painted in steps, standing in for the missing light in there.
+
+## Surface
+
+Every joint, access cover, ring and louvre that `textures.py` draws on a paint map is cut into a depth map as
+well; `lib/relief.py` turns that into `Tex_Paint_*_Normal` (half the size of the paint map) and
+`Tex_Paint_*_ORM` (G roughness, B metalness, R unused; a quarter of the size), on the same UVs.
+
+| what | value | source |
+|---|---|---|
+| place of joints, covers and louvres | as on the paint maps | see "Numbers and sources" |
+| depth of a joint / a louvre | 1.2 mm / 6 mm | assumed; joints are drawn wider than real ones |
+| unevenness of the skin | 0.4 mm (composite skin) over about 0.45 m | assumed |
+| dirt | darker by up to 10 % beside the joints and behind them along the airflow | assumed |
+| roughness | 0.55 with patches of ±0.07, dull where dirty | assumed |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest, in `COLOR_0`
+(`extras.color0 = "occlusion"` on every material: the application takes it off the light of the sky and the
+ground only, a plain viewer multiplies the colour by it). Glass, symbols and flames shade nothing.
+
+Textures 116 MB decoded with mipmaps (limit 128 MB), visual file 11.8 MB.
 
 ## Mass budget
 

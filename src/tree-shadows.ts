@@ -29,13 +29,17 @@ export interface TreeShadowUniforms {
   /** Centre (x, z), inner and outer radius of the ground the shadow map covers. */
   readonly uBox: { value: Vector4 };
   readonly uFogFar: { value: number };
+  /** The shadows fade out before this distance, m. */
+  readonly uRangeM: { value: number };
 }
 
-export function treeShadowUniforms(): TreeShadowUniforms {
+/** `rangeM`: how far the shadows are drawn. */
+export function treeShadowUniforms(rangeM: number): TreeShadowUniforms {
   return {
     uCast: { value: new Vector3() },
     uBox: { value: new Vector4(0, 0, 0, 0) },
     uFogFar: { value: 50_000 },
+    uRangeM: { value: rangeM },
   };
 }
 
@@ -86,6 +90,7 @@ attribute vec2 slope;
 uniform vec3 uCast;
 uniform vec4 uBox;
 uniform float uFogFar;
+uniform float uRangeM;
 varying vec2 vAt;
 varying float vStrength;
 void main() {
@@ -109,7 +114,8 @@ void main() {
   #include <logdepthbuf_vertex>
   vAt = position.xz;
   float box = uBox.w > 0.0 ? smoothstep(uBox.z, uBox.w, distance(foot.xz, uBox.xy)) : 1.0;
-  vStrength = ${DARKNESS.toFixed(2)} * uCast.z * box * max(0.0, 1.0 - far / uFogFar);
+  vStrength = ${DARKNESS.toFixed(2)} * uCast.z * box * max(0.0, 1.0 - far / uFogFar)
+    * (1.0 - smoothstep(0.7 * uRangeM, 0.95 * uRangeM, far));
 }
 `;
 

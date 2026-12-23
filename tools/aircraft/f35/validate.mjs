@@ -207,6 +207,27 @@ function index(glb) {
   return { nodes, parent, byName, world };
 }
 
+/** Relief, roughness and ambient occlusion: every part that should have them does (README "Surface"). */
+function checkSurface(glb) {
+  const { materials, meshes, textures, images } = glb.json;
+  const image = (t) => images[textures[t?.index]?.source]?.name;
+  for (const side of ['Top', 'Bottom', 'Side']) {
+    const m = materials.find((x) => x.name === `Mat_Paint_${side}`);
+    const pbr = m?.pbrMetallicRoughness;
+    const map = `Tex_Paint_${side}`;
+    if (image(pbr?.baseColorTexture) !== map) fail(`Mat_Paint_${side}: no ${map}`);
+    if (image(m?.normalTexture) !== `${map}_Normal`) fail(`Mat_Paint_${side}: no ${map}_Normal`);
+    if (image(pbr?.metallicRoughnessTexture) !== `${map}_ORM`)
+      fail(`Mat_Paint_${side}: no ${map}_ORM`);
+  }
+  for (const m of materials)
+    if (m.extras?.color0 !== 'occlusion') fail(`material ${m.name}: extras.color0 missing`);
+  for (const mesh of meshes)
+    for (const p of mesh.primitives)
+      if (p.attributes.COLOR_0 === undefined)
+        fail(`${mesh.name} (${materials[p.material].name}): no occlusion`);
+}
+
 /** World-space vertex positions and triangle count of a mesh node. */
 function meshWorld(glb, idx, i) {
   const node = idx.nodes[i];
@@ -670,6 +691,7 @@ function checkGeometry(glb, idx, f, meshes) {
     fail(`file size budget exceeded: ${fileMb.toFixed(1)} MB > ${lim.file_mb} MB`);
   if (Math.abs(fileMb - f.budgets?.file_mb) > 0.002)
     fail(`fsim.budgets.file_mb: ${f.budgets?.file_mb} but the file is ${fileMb.toFixed(3)} MB`);
+  checkSurface(glb);
   if ((glb.json.extensionsRequired ?? []).length)
     fail(`visual file requires extensions ${glb.json.extensionsRequired} (plain .glb only)`);
 

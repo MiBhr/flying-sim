@@ -23,6 +23,8 @@ export interface Tree {
   readonly yawRad: number;
   /** 0 … 1: darker … lighter foliage. */
   readonly shade: number;
+  /** A bush: no trunk to hit. */
+  readonly bush?: true;
 }
 
 /** Heights of trees mapped without one, m, and crown diameter as a part of the height: assumed. */
@@ -33,10 +35,10 @@ const SIZES: Readonly<Record<TreeKind, { height: [number, number]; crown: [numbe
 /** Of the trees mapped without a leaf type, this part is taken as broadleaved (assumed). */
 const BROADLEAF_PART = 0.85;
 /** No crown reaches farther from its trunk, m. */
-const CROWN_REACH_M = 12;
+export const CROWN_REACH_M = 12;
 
 /** 0 … 1 from a place in a tile and what it is for. */
-function chance(x: number, y: number, key: TileKey, salt: number): number {
+export function chance(x: number, y: number, key: TileKey, salt: number): number {
   let h = Math.imul(x ^ Math.imul(y, 0x9e3779b1), 0x85ebca6b);
   h ^= Math.imul(key.x ^ Math.imul(key.y, 0xc2b2ae35) ^ salt, 0x27d4eb2f);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
@@ -52,10 +54,27 @@ export type TreeTerrain = Pick<Terrain, 'tileset' | 'featureTile' | 'buildingBas
 export interface TreeTile {
   readonly key: TileKey;
   readonly trees: readonly Tree[];
+  /** Those whose shadow falls on open ground. */
+  readonly casters: readonly Tree[];
   readonly grid: TreeGrid;
 }
 
-export class MapTrees {
+/** Trees by tiles: the mapped ones here, those of the woods in src/woods.ts. */
+export interface TreeSource {
+  /** Keys of the tiles that reach within `radiusM` of (x, z). */
+  keysAround(x: number, z: number, radiusM: number): TileKey[];
+  /** The trees of a tile; undefined until what they need is loaded. */
+  tile(key: TileKey): TreeTile | undefined;
+  /** The loaded trees any part of which can be within `radiusM` of (x, z). */
+  near(x: number, z: number, radiusM: number): Tree[];
+}
+
+/** The trees of several sources near a point, for the obstacles. */
+export function treesOf(sources: readonly TreeSource[]): Pick<TreeSource, 'near'> {
+  return { near: (x, z, radiusM) => sources.flatMap((s) => s.near(x, z, radiusM)) };
+}
+
+export class MapTrees implements TreeSource {
   private readonly tiles = new Map<string, TreeTile>();
   private readonly level: number | undefined;
 
@@ -127,24 +146,29 @@ export class MapTrees {
         shade: chance(px, py, key, 5),
       });
     }
-    const made = { key, trees, grid: new TreeGrid(trees) };
+    const made = { key, trees, casters: trees, grid: new TreeGrid(trees) };
     this.tiles.set(id, made);
     return made;
   }
 
   /** The loaded trees any part of which can be within `radiusM` of (x, z). */
   near(x: number, z: number, radiusM: number): Tree[] {
-    const r = radiusM + CROWN_REACH_M;
-    const found: Tree[] = [];
-    for (const key of this.keysAround(x, z, r)) {
-      const tile = this.tile(key);
-      for (const i of tile?.grid.near(x, z, r) ?? []) {
-        const t = tile?.trees[i];
-        if (t !== undefined) {
-          found.push(t);
-        }
+    return treesNear(this, x, z, radiusM);
+  }
+}
+
+/** The loaded trees of a source any part of which can be within `radiusM` of (x, z). */
+export function treesNear(source: TreeSource, x: number, z: number, radiusM: number): Tree[] {
+  const r = radiusM + CROWN_REACH_M;
+  const found: Tree[] = [];
+  for (const key of source.keysAround(x, z, r)) {
+    const tile = source.tile(key);
+    for (const i of tile?.grid.near(x, z, r) ?? []) {
+      const t = tile?.trees[i];
+      if (t !== undefined) {
+        found.push(t);
       }
     }
-    return found;
   }
+  return found;
 }

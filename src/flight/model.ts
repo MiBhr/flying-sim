@@ -424,7 +424,7 @@ export function computeLoads(
     const aft = flow === undefined ? 0 : centreShift(mach) * strip.chordM;
     const at = aft === 0 ? strip.point : vec3Add(strip.point, vec3Scale(strip.chordDir, -aft));
     add(strip.kind, f, at, part);
-    addTorque(strip.kind, stripMoment(strip, v, rho), part);
+    addTorque(strip.kind, stripMoment(strip, v, rho, deflections), part);
     if (strip.kind === 'wing') {
       wingLift += vec3Dot(f, liftDir);
     }
@@ -581,18 +581,23 @@ export function computeLoads(
           ),
         }
       : undefined;
+  const gearDown = gear.mode === 'down_locked';
+  const hullPoints =
+    gearDown || airframe.hullGearUp === undefined
+      ? { points: airframe.hull, part: model?.hullPart }
+      : airframe.hullGearUp;
   const points =
     hullStep === undefined
       ? []
       : [
           ...(airframe.hullValid
             ? groundContactPoints(
-                airframe.hull,
+                hullPoints.points,
                 k,
                 ground,
-                gear.mode === 'down_locked' ? hullSkipSet(airframe) : new Set(),
+                gearDown ? hullSkipSet(airframe) : new Set(),
                 hullStep,
-                (i) => model?.hullPart[i] ?? 0,
+                (i) => hullPoints.part?.[i] ?? 0,
               )
             : []),
           ...(rigidNearby ? obstacleContactPoints(airframe, k, nearby, dt) : []),
@@ -642,6 +647,7 @@ export function computeLoads(
     iasMs: m.speed * Math.sqrt(rho / SEA_LEVEL_DENSITY),
     tasMs: m.speed,
     altitudeM: k.position.y,
+    heightAboveGroundM: k.position.y - ground(k.position.x, k.position.z).heightM,
     verticalSpeedMs: k.velocity.y,
     alphaRad: m.speed < 1e-6 ? 0 : Math.atan2(-v.y, -v.z),
     betaRad: m.speed < 1e-6 ? 0 : Math.asin(Math.max(-1, Math.min(1, v.x / m.speed))),

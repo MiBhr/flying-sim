@@ -63,6 +63,12 @@ describe('buildParts (D.VII)', async () => {
     expect(byId.get('Wing_Upper_L')?.attach.x).toBeCloseTo(0, 1);
   });
 
+  it('attaches the fin at its root in the tail, not up by its middle', () => {
+    // the capsule round the fuselage is as thick at the tail as at the cockpit
+    const fin = byId.get('StabV');
+    expect((fin?.cg.y ?? 0) - (fin?.attach.y ?? 0)).toBeGreaterThan(0.25);
+  });
+
   it('gives the upper wing panels the upper wing mass, split by area', () => {
     expect(byId.get('Wing_Upper_R')?.massKg).toBeCloseTo(27.5, 0);
     expect(byId.get('Wing_Lower_L')?.massKg).toBeCloseTo(15, 0);
@@ -79,6 +85,9 @@ describe('buildParts (Łoś)', async () => {
     expect(byId.get('Prop_2')?.parent).toMatch(/^Nacelle_/);
     expect(byId.get('Nacelle_R')?.parent).toBe('Wing_R');
     expect(byId.get('Nacelle_L')?.parent).toBe('Wing_L');
+    // the fins stand on the ends of the tailplane, two metres from the fuselage
+    expect(byId.get('StabV_R')?.parent).toBe('StabH');
+    expect(byId.get('StabV_L')?.parent).toBe('StabH');
   });
 
   it('gives each wing half of the wing mass', () => {

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { loadAirframe } from '../airframes.test-helpers.js';
+import { vec3Length } from '../math.js';
 import type { Part, PartModel } from './parts.js';
-import { designConditions, partStrengths, rootLoads, stallSpeedEstimate } from './strength.js';
+import {
+  designConditions,
+  partStrengths,
+  rootLoads,
+  stallSpeedEstimate,
+  strengthShare,
+} from './strength.js';
 
 const G = 9.80665;
 const ZERO = { x: 0, y: 0, z: 0 };
@@ -15,6 +22,7 @@ function model(m: PartModel | undefined): PartModel {
 
 const D7 = await loadAirframe('fokker_d7');
 const LOS = await loadAirframe('pzl_los');
+const B2 = await loadAirframe('albatros_b2');
 
 describe('rootLoads (Newton per subtree)', () => {
   it('a part with no external load at rest in 1 g carries its weight upward', () => {
@@ -71,14 +79,16 @@ describe.each([
     m.parts.forEach((p, i) => {
       const s = strengths[i];
       if (p.kind === 'root') {
-        expect(s?.forceN).toBe(Number.POSITIVE_INFINITY);
+        expect(s?.forceN.y).toBe(Number.POSITIVE_INFINITY);
         return;
       }
-      expect(s?.forceN, p.id).toBeGreaterThan(0);
-      expect(s?.momentNm, p.id).toBeGreaterThan(0);
-      expect(Number.isFinite(s?.forceN), p.id).toBe(true);
-      // a leg is checked on its force alone
-      expect(Number.isFinite(s?.momentNm), p.id).toBe(p.kind !== 'leg');
+      for (const axis of ['x', 'y', 'z'] as const) {
+        expect(s?.forceN[axis], p.id).toBeGreaterThan(0);
+        expect(s?.momentNm[axis], p.id).toBeGreaterThan(0);
+        expect(Number.isFinite(s?.forceN[axis]), p.id).toBe(true);
+        // a leg is checked on its force alone
+        expect(Number.isFinite(s?.momentNm[axis]), p.id).toBe(p.kind !== 'leg');
+      }
     });
   });
 
@@ -86,14 +96,8 @@ describe.each([
     for (const c of designConditions(airframe)) {
       c.roots.forEach((r, i) => {
         const s = strengths[i];
-        const f = Math.hypot(r.forceN.x, r.forceN.y, r.forceN.z);
-        const mo = Math.hypot(r.momentNm.x, r.momentNm.y, r.momentNm.z);
-        expect(f * 1.5, `${c.name} ${m.parts[i]?.id}`).toBeLessThanOrEqual(
-          (s?.forceN ?? 0) * 1.000001,
-        );
-        expect(mo * 1.5, `${c.name} ${m.parts[i]?.id}`).toBeLessThanOrEqual(
-          (s?.momentNm ?? 0) * 1.000001,
-        );
+        const share = s === undefined ? 1 : strengthShare(r, s);
+        expect(share * 1.5, `${c.name} ${m.parts[i]?.id}`).toBeLessThanOrEqual(1.000001);
       });
     }
   });
@@ -102,9 +106,67 @@ describe.each([
     const n = airframe.data.structure?.limitLoadFactor ?? 0;
     m.parts.forEach((p, i) => {
       if (p.kind === 'prop') {
-        expect(strengths[i]?.forceN).toBeGreaterThan(p.massKg * G * n);
+        expect(strengths[i]?.forceN.y).toBeGreaterThan(p.massKg * G * n);
       }
     });
+  });
+});
+
+describe('strength has a direction', () => {
+  it.each([
+    ['albatros_b2', B2],
+    ['fokker_d7', D7],
+    ['pzl_los', LOS],
+  ] as const)('%s is also designed for a three-point landing, its nose up', (_, airframe) => {
+    const m = model(airframe.parts);
+    const gear = m.parts.findIndex((p) => p.kind === 'gear');
+    const names = designConditions(airframe).map((c) => c.name);
+    expect(names).toContain('landing_three_point');
+    // the ground pushes along the vertical, which leans forward in a body with its nose up
+    const c = designConditions(airframe).find((d) => d.name === 'landing_three_point');
+    const f = c?.roots[gear]?.forceN ?? ZERO;
+    expect(f.z / f.y).toBeCloseTo(-Math.tan(airframe.groundPitchRad), 1);
+  });
+
+  it.each([
+    ['Nose', 'albatros_b2', B2],
+    ['Nacelle_R', 'pzl_los', LOS],
+  ] as const)('a hard landing sizes the %s of %s upward, not for a blow from ahead', (...row) => {
+    const [id, , airframe] = row;
+    const i = model(airframe.parts).parts.findIndex((p) => p.id === id);
+    const s = partStrengths(airframe)[i];
+    expect(s?.forceN.z).toBeLessThan(0.6 * (s?.forceN.y ?? 0));
+  });
+
+  it('along its main axis a mount holds its whole design load, drag and side included', () => {
+    for (const airframe of [B2, D7, LOS]) {
+      model(airframe.parts).parts.forEach((p, i) => {
+        if (p.kind !== 'nose' && p.kind !== 'gear') {
+          return;
+        }
+        const largest = Math.max(
+          ...designConditions(airframe).map((c) => vec3Length(c.roots[i]?.forceN ?? ZERO)),
+        );
+        const f = partStrengths(airframe)[i]?.forceN ?? ZERO;
+        expect(Math.max(f.x, f.y, f.z) / (1.5 * largest)).toBeCloseTo(1, 9);
+      });
+    }
+  });
+
+  it('the share is the worst axis; surfaces, propellers and legs have no weak direction', () => {
+    const s = { forceN: { x: 10, y: 100, z: 20 }, momentNm: { x: 5, y: 5, z: 5 } };
+    const load = { forceN: { x: 0, y: 30, z: 30 }, momentNm: { x: 0, y: -4, z: 0 } };
+    expect(strengthShare(load, s)).toBeCloseTo(1.5, 9);
+    for (const airframe of [D7, LOS]) {
+      model(airframe.parts).parts.forEach((p, i) => {
+        if (!['root', 'nose', 'gear'].includes(p.kind)) {
+          const turned = partStrengths(airframe)[i];
+          const f = turned?.forceN.x ?? 0;
+          expect(turned?.forceN).toEqual({ x: f, y: f, z: f });
+          expect(turned?.isotropic).toBe(true);
+        }
+      });
+    }
   });
 });
 
@@ -130,9 +192,9 @@ describe('the D.VII wings are sized by the manoeuvre', () => {
     for (const id of ['Wing_Upper_R', 'Wing_Upper_L']) {
       const i = m.parts.findIndex((p) => p.id === id);
       const r = manoeuvre?.roots[i];
-      const mo = r === undefined ? 0 : Math.hypot(r.momentNm.x, r.momentNm.y, r.momentNm.z);
-      expect(mo).toBeLessThan(strengths[i]?.momentNm ?? 0);
-      expect(mo * 1.5 * 1.05).toBeGreaterThan(strengths[i]?.momentNm ?? 0);
+      const mo = Math.abs(r?.momentNm.z ?? 0);
+      expect(mo).toBeLessThan(strengths[i]?.momentNm.z ?? 0);
+      expect(mo * 1.5 * 1.05).toBeGreaterThan(strengths[i]?.momentNm.z ?? 0);
     }
   });
 });

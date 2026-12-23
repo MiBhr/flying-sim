@@ -52,7 +52,8 @@ In an existing clone without the submodule: `git submodule update --init`.
 | ← / → | rpm lever (constant-speed propellers) |
 | M, N (held), O | magnetos on / off, starter, stop the engines |
 | B | brakes (the first press releases the parking brake) |
-| T | airbrakes out / in (FA-50) |
+| T | airbrakes out / in (FA-50, MiG-29) |
+| P | brake parachute: streamed, pressed again dropped (MiG-29) |
 | G, Z / X, , / . | gear, flaps up / down, trim nose down / up (where fitted) |
 | R | reset (a whole aircraft again, debris cleared) |
 | gamepad left stick | stick, added to where the keys hold it |
@@ -82,6 +83,21 @@ In an existing clone without the submodule: `git submodule update --init`.
 - The cockpit displays are live. The head-up display is conformal: its horizon and flight-path marker
   lie on the real ones from the seat's middle position.
 
+### Flying the MiG-29
+
+- Starts from Malbork like the FA-50; engines, throttles and the spring-centred stick work the same way
+  (M, then N for both engines). The left and right lever move together.
+- The real aircraft is not fly-by-wire. Its dampers, stick gearing and angle-of-attack limiter are
+  represented by the same kind of control law, with the limits of its textbook: +9/−2.5 g and 26° up to
+  Mach 0.85, +7/−1.5 g and 15° above. The leading-edge flaps move by themselves; the flaps have a lever
+  (X down, Z up): 25° for take-off and landing.
+- Take-off: flaps down, B releases the parking brake, nose up to about 12° from 190 km/h; it leaves the
+  ground at about 260 km/h after some 600 m without the afterburner and 330 m with it.
+- Landing: about 270 km/h at 9° to 10° angle of attack; from about 14° the tail strikes the ground. Then P for the
+  brake parachute, below 310 km/h: faster, its pull parts the weak link and it is gone.
+- Below 200 km/h the intakes shut against stones and the engines breathe through the louvres on top.
+- The dials read knots and feet as in the Polish aircraft; fuel is in kilograms.
+
 ## Map
 
 The world is the real ground of two regions, 14–17° E, 50–52° N round Jelenia Góra and Liberec and
@@ -95,14 +111,14 @@ The world is the real ground of two regions, 14–17° E, 50–52° N round Jele
 | Roads, railways, rivers, lakes, runways, buildings, single trees and tree rows | OpenStreetMap (Dolnośląskie, Liberecký and Královéhradecký kraj; west of Liberecký kraj, 14–14.7° E, the ground and land cover are there but the map features are not); Pomorskie, Warmińsko-Mazurskie and Kujawsko-Pomorskie round Malbork |
 
 It is the present-day map. Most buildings have no height or roof shape in the source, and trees no
-size or species: those are defaults by kind. There are no trees in the woods yet (they are ground
-colour only), no bridges or embankments, and the world ends as a flat sea level at the region's edge
+size or species: those are defaults by kind. The map has the woods as areas, not their single trees:
+where each stands, its kind and its size are assumed (below). There are no bridges or embankments, and the world ends as a flat sea level at the region's edge
 (72 km west of Liberec, 126 km west of Jelenia Góra).
 
 Every aircraft starts from a field (`src/home.ts`), the one of its model, chosen once per page load:
 the Albatros B.IIa from Liberec (LKLB, the Aeroklub Liberec's grass runway 16/34, 405 m above sea
 level), 30 m in from the south-east end of the mapped runway 34 (894 m of the 1020 m strip), lined up for take-off to
-335°, down the 0.8 % slope; the FA-50 from the fighter base at Malbork (EPMB, 6 m above sea level), 30 m
+335°, down the 0.8 % slope; the FA-50, the F-35A and the MiG-29 from the fighter base at Malbork (EPMB, 6 m above sea level), 30 m
 in from the east end of the mapped concrete runway 08/26 (2750 m with its paved ends), lined up for
 take-off on runway 26, to 259°; all the others from Jelenia Góra, as follows.
 
@@ -112,8 +128,9 @@ take-off to 295°; the runway follows the ground, up to 2 % steep. `?start=air` 
 same heading, `?aircraft=<id>` picks another aircraft. The flight model, the cameras and the air's density
 (height above sea level) use the terrain.
 
-Buildings and tree trunks are solid: the aircraft and its debris strike them; a crown only drags on
-the wing passing through it. Trees are drawn to 5 km, buildings to 8 km.
+Buildings and tree trunks are solid, those of the woods too: the aircraft and its debris strike them;
+a crown or a bush only drags on the wing passing through it. Single trees are drawn to 5 km, the
+trees of the woods to 2.5 km, buildings to 8 km.
 
 The map in the bottom right corner is a north-up overview centred on the aircraft, drawn from the same
 tiles: land cover, roads, railways, rivers, buildings and runways, with a 1 km grid, the heading, a scale bar and, at its
@@ -133,8 +150,16 @@ by this app:
   standard one of ICAO Annex 14), the paved ends at Malbork being 125 m each, and the taxiways and
   aprons there being concrete, as OpenStreetMap does not name their surface. USF has one colour for
   unnamed and grass aeroways, so the grass strips elsewhere in that region look like concrete too.
+- **Woods** (`src/woods.ts`): trees wherever the land-cover class is trees, bushes where it is
+  shrubland, always the same ones for the same map, off the mapped roads, railways, waters, runways
+  and buildings. Assumed, not mapped: about 145 trees a hectare (real woods have several times
+  more), broadleaves 13–22 m and conifers 16–26 m high, lower ones at the edges, stands of each kind
+  about 150 m across, and nearly only conifers above about 700 m. To be replaced by USF's vegetation
+  layer. Within 80 m a tree is a full model, past that a picture of it on a card
+  (`src/tree-impostors.ts`), and past 600 m ever fewer of a wood's trees are drawn, with wider crowns.
 - **Light** (`src/sky-environment.tsx`): the sky lights the shaded sides and is reflected in metal,
-  paint and glass; it follows the Sun's height.
+  paint and glass; it follows the Sun's height. Where an aircraft's model file carries ambient occlusion,
+  its corners and gaps get less of this light, but not less of the Sun's.
 - **Shadows**: real ones in a 40 m box round the aircraft; trees outside it have soft drawn ones
   (`src/tree-shadows.ts`). Buildings cast none outside the box.
 - **Resolution** (`src/adaptive-resolution.tsx`): on screens with more than one pixel per CSS pixel

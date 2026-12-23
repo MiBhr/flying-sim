@@ -39,6 +39,7 @@ describe('readCommands', () => {
       brakes: 0,
       gearToggle: false,
       airbrakeToggle: false,
+      brakeChute: false,
       reset: false,
     });
   });

@@ -1,6 +1,6 @@
 import { ShaderLib } from 'three';
 import { describe, expect, it } from 'vitest';
-import { lodVertexShader, TreeGrid } from './tree-lod.js';
+import { nearVertexShader, TreeGrid } from './tree-lod.js';
 import type { Tree } from './trees.js';
 
 /** 5000 trees over 20 km × 20 km, off any grid. */
@@ -34,14 +34,11 @@ describe('TreeGrid', () => {
   });
 });
 
-describe('lodVertexShader', () => {
-  for (const side of ['near', 'far'] as const) {
-    it(`${side}: declares the uniforms and moves the other side's instances out of view`, () => {
-      const s = lodVertexShader(ShaderLib.standard.vertexShader, side);
-      expect(s).toContain('uniform vec3 uTreeViewer;');
-      expect(s).toContain('gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
-      expect(s).toContain(side === 'far' ? '1.0 * (distance' : '-1.0 * (distance');
-      expect(s.indexOf('#include <project_vertex>')).toBeLessThan(s.indexOf('treeFoot'));
-    });
-  }
+describe('nearVertexShader', () => {
+  it('declares the uniforms and moves the trees past the near range out of view', () => {
+    const s = nearVertexShader(ShaderLib.lambert.vertexShader);
+    expect(s).toContain('uniform vec3 uTreeViewer;');
+    expect(s).toContain('gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
+    expect(s.indexOf('#include <project_vertex>')).toBeLessThan(s.indexOf('treeFoot'));
+  });
 });

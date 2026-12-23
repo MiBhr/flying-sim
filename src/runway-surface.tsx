@@ -262,6 +262,11 @@ function createRunway(field: Field, terrain: Terrain, detail: Texture): RunwayVi
 
 /** The home field's runway; a child of `SimulationView`, whose assets hold the surface textures. */
 export function RunwaySurface({ terrain }: { readonly terrain: Terrain }): ReactNode {
+  // a field without a runway (Bogatynia) has nothing to draw
+  return FIELD.airOnly === undefined ? <Runway terrain={terrain} /> : null;
+}
+
+function Runway({ terrain }: { readonly terrain: Terrain }): ReactNode {
   const detail = useTexture(surfaceAsset(FIELD.surface.kind));
   const runway = useMemo(() => createRunway(FIELD, terrain, detail), [terrain, detail]);
   useEffect(() => () => runway.dispose(), [runway]);

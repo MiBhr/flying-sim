@@ -13,7 +13,7 @@ import type {
   Strip,
   StripControl,
 } from './airframe.js';
-import { withDrawnPoints } from './damage/part-meshes.js';
+import { gearUpHull, withDrawnPoints } from './damage/part-meshes.js';
 import { buildParts, cornerHull } from './damage/parts.js';
 import { corners } from './damage/primitive.js';
 import type { FuselageSection } from './elements/fuselage-flow.js';
@@ -307,6 +307,9 @@ function buildStrips(
             fraction: Math.min(1, overlap / (hi - lo)),
             chordRatio: c.chordRatio,
             clMaxPerRad: clMaxPerRad(c),
+            ...(c.kind === 'flap' && data.flaps?.cmIncrement !== undefined && c.maxRad > 0
+              ? { cmPerRad: data.flaps.cmIncrement / c.maxRad }
+              : {}),
           });
         }
       }
@@ -529,6 +532,7 @@ function buildLegs(
       contact,
       ...strut,
       ultimateLoadN: GEAR_ULTIMATE_FACTOR * landingLoadN(strut, designSinkMs),
+      designSinkMs,
       frictionDampingNsm: (FRICTION_STOP_FRACTION * load) / G0 / FLIGHT_STEP_S,
       isMain,
       brakes: isMain && data.gear.brakes,
@@ -648,5 +652,7 @@ export function buildAirframe(files: LoadedAircraftFiles, data: AircraftFlightDa
       ? corners
       : { ...corners, parts: withDrawnPoints(cornerParts, files.partMeshes) };
   }
-  return { ...airframe, parts };
+  return fsim.gear.retractable
+    ? { ...airframe, parts, hullGearUp: gearUpHull(parts) }
+    : { ...airframe, parts };
 }

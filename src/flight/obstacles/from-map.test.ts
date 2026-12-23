@@ -135,6 +135,10 @@ describe('treeObstacles', () => {
     expect(trunk).toMatchObject({ kind: 'trunk', base: { x: 3010, y: 42, z: -2000 } });
     expect(crown?.kind === 'crown' && crown.center.y).toBeGreaterThan(42 + 10);
   });
+
+  it('a bush has no trunk to hit', () => {
+    expect(treeObstacles({ ...TREE, bush: true }).map((o) => o.kind)).toEqual(['crown']);
+  });
 });
 
 describe('mapObstacles', () => {

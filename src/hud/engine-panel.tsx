@@ -10,6 +10,7 @@ import {
   airbrakeReadout,
   altitudeReadout,
   brakesReadout,
+  chuteReadout,
   type EngineRow,
   engineReadout,
   gearReadout,
@@ -30,6 +31,7 @@ export function EnginePanel({
     altitude: string;
     mach: string | undefined;
     airbrake: string | undefined;
+    chute: string | undefined;
     gear: string | undefined;
     brakes: string | undefined;
     rows: EngineRow[];
@@ -41,6 +43,7 @@ export function EnginePanel({
           altitude: '—',
           mach: undefined,
           airbrake: undefined,
+          chute: undefined,
           gear: undefined,
           brakes: undefined,
           rows: [],
@@ -51,6 +54,7 @@ export function EnginePanel({
           altitude: altitudeReadout(state.outputs),
           mach: machReadout(airframe, state.outputs),
           airbrake: airbrakeReadout(state.cockpit),
+          chute: chuteReadout(state),
           brakes: brakesReadout(airframe, state.cockpit),
           rows: engineReadout(airframe, state),
         };
@@ -62,7 +66,7 @@ export function EnginePanel({
       setView(next);
     }
   });
-  const { speed, altitude, mach, airbrake, gear, brakes, rows } = view;
+  const { speed, altitude, mach, airbrake, chute, gear, brakes, rows } = view;
   const alert = (text: string) => (text.includes('press') ? 'hud-alert' : undefined);
   return (
     <div className="engine-panel">
@@ -93,6 +97,12 @@ export function EnginePanel({
             <tr>
               <th>Airbrakes</th>
               <td>{airbrake}</td>
+            </tr>
+          )}
+          {chute === undefined ? null : (
+            <tr>
+              <th>Brake chute</th>
+              <td>{chute}</td>
             </tr>
           )}
           {brakes === undefined ? null : (

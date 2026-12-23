@@ -1,9 +1,8 @@
 // Break check (damage model spec §3–§4): a part whose root load exceeds its ultimate load breaks,
 // and takes everything that hangs on it. Pure.
 
-import { vec3Length } from '../math.js';
 import type { PartModel } from './parts.js';
-import type { RootLoad, Strength } from './strength.js';
+import { type RootLoad, type Strength, strengthShare } from './strength.js';
 
 /** Every part hanging on `id`, directly or not, parents before children. */
 export function descendants(model: PartModel, id: string): readonly string[] {
@@ -39,7 +38,7 @@ export function breaksThisStep(
     if (broken.has(p.id) || s === undefined || r === undefined) {
       return;
     }
-    const share = Math.max(vec3Length(r.forceN) / s.forceN, vec3Length(r.momentNm) / s.momentNm);
+    const share = strengthShare(r, s);
     if (share > worstShare) {
       worstShare = share;
       worst = i;

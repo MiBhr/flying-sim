@@ -91,7 +91,6 @@ def build_all():
     marks, uv = markings()
     dials, uv_dials = dials_atlas()
     out = {
-        "Tex_Khaki": tg.camouflage(1024, KHAKI, 18, 7),
         "Tex_Markings": marks,
         "Tex_Dials": dials,
     }

@@ -34,7 +34,10 @@ npm run model:check:fokker_d7                                          # validat
 |---|---|
 | `geom.py` | all dimensions; fuselage lofted from traced sections, nose panels with cut louvres, radiator and shutters, wings with the G-G section, tail, struts, undercarriage, engine, guns, propeller; node, mass-budget, control and collider registries |
 | `cockpit.py` | the cockpit: tube structure, firewall, floor, seat + harness, headrest, tank, panel and dials, compass, stick with triggers, rudder bar with pedals, throttle and spark, pump, starting magneto, cocking handles, coaming, windshield |
-| `textures.py`, `lib/texgen.py` | procedural textures (fixed seeds): five-colour lozenge (upper and lower print), markings atlas ("22.04", chequerboards), dials atlas, wood |
+| `textures.py`, `lib/texgen.py` | procedural textures (fixed seeds): five-colour lozenge (upper and lower print, laid out by `skin.py`), markings atlas ("22.04", chequerboards), dials atlas, wood |
+| `skin.py` | the skin atlas: colour, relief and roughness, drawn in metres at their place on the aircraft (see "Surface"); `python3 skin.py <dir>` writes the three images for a look (needs Pillow) |
+| `lib/skinkit.py`, `lib/surface.py` | atlas and paint layers of `skin.py`; its material nodes and UVs in Blender |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `lib/meshkit.py`, `lib/measure.py` | mesh primitives; planform rasteriser and mass properties |
 | `build.py` | Blender objects, materials, UVs, modifiers (solidify, boolean cuts), LODs, colliders, `extras.fsim` -> `out/*.blend`, `out/build_extras.json` |
 | `export.py` | plain `.glb` export (no Draco, no meshopt), extras into the JSON chunk, copy to `public/` |
@@ -156,7 +159,7 @@ Collision file: `COL_Hull` (convex hull, 116 vertices, encloses every visual ver
 built by adding the farthest-out visual vertex until all are within 0.01 m — the earlier centre
 scaling inflated the span by ~15 %),
 `COL_Bounds_box`, primitives `COL_Fuselage_capsule`, `COL_Wing_Upper_L/R_box`,
-`COL_Wing_Lower_L/R_box`, `COL_StabH_box`, `COL_StabV_box`, `COL_Nose_sphere`, `COL_Gear_box`.
+`COL_Wing_Lower_L/R_box`, `COL_StabH_box`, `COL_StabV_box`, `COL_Nose_box`, `COL_Gear_box`.
 
 ## Calibration
 
@@ -253,10 +256,33 @@ centre is set at s 2.6, near the engine and cockpit, instead of its skin's surfa
 
 Spec decision (owner to confirm): no. 22.04 of 15 Eskadra Myśliwska. Olive nose metal (cowl
 panels, top deck to the cockpit, struts, axle wing, wheel covers); five-colour lozenge on the rear
-fuselage, wings and tail (upper print `Tex_Lozenge`, lower print `Tex_Lozenge_Under`, colours
+fuselage, wings and tail (upper print and lighter lower print, colours
 estimated from the booklet print, cells ≈ 0.2 m); red/white chequerboards on both fuselage sides,
 both rudder sides, upper-wing tips (with the white border) and lower-wing undersides; white "22.04"
 on both sides ahead of the chequerboard. Propeller laminated wood with a brass boss.
+
+## Surface
+
+Lozenge fabric, olive metal and wheel covers (`Mat_Lozenge`, `Mat_Lozenge_Under`, `Mat_Olive`, `Mat_Wheel_Cover`) share one atlas (`skin.py`): `Tex_Skin`
+(colour, 2048 px), `Tex_Skin_Normal` (relief, 2048 px) and `Tex_Skin_ORM` (G roughness, B metalness, R unused;
+1024 px). Scale: 284 px/m on wings, fuselage and cowl sides, 240 on the tail. Port and starboard use the same part of the atlas. The markings keep their own colour
+texture and take relief and roughness from the atlas through a second UV set (`TEXCOORD_1`).
+
+| what | value | source |
+|---|---|---|
+| wing ribs | 14 a side at 0.302 m (upper), 11 at 0.3025 m (lower) | plans 1 and 2, 95 px/m |
+| toothed plywood of the upper wing's nose | 0.15 m deep, teeth of 0.11 m at the ribs | plan |
+| tailplane / elevator ribs | 3 / 4 a side | plan |
+| frames of the fuselage girder | s 2.96 .. 5.60 m | plan |
+| lacing along the middle of the belly | aft of the cowl | plan; pitch 35 mm assumed |
+| sag of the fabric between ribs | 6 mm on 0.37 m | assumed |
+| rib tapes, stitches | 40 mm wide, pitch 75 mm | assumed |
+| fading, dirt, mud, oil and soot | from the engine and the exhaust aft, mud on wheels and belly | assumed |
+| wood grain of the struts | `Tex_Wood_Strut` | assumed |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest, in `COLOR_0`
+(`extras.color0 = "occlusion"` on every material: the application takes it off the light of the sky and the
+ground only, a plain viewer multiplies the colour by it). The propeller, glass and the markings shade nothing.
 
 ## Plan coverage
 
@@ -331,8 +357,8 @@ Booklet part numbers (exploded views steps 1-23, sheets Ark.1-4) and the Luranc 
 | triangles exterior LOD0 / LOD1 / LOD2 | 43 496 / 16 750 / 6 264 | 150 000 |
 | triangles cockpit LOD0 / `Cockpit_LOD1` | 8 408 / 1 023 | 60 000 |
 | triangles engine bay LOD0 | 9 120 | 60 000 |
-| textures (decoded) | 32.7 MB | 128 MB |
-| visual file / colliders file | 5.9 MB / 0.06 MB | 150 MB |
+| textures (decoded) | 70.3 MB | 128 MB |
+| visual file / colliders file | 10.8 MB / 0.06 MB | 150 MB |
 
 ## Tips
 

@@ -1,7 +1,7 @@
 import { QUAT_IDENTITY } from '@usf/core';
 import { describe, expect, it } from 'vitest';
-import { colliderPrimitives, readGlb } from '../glb.js';
-import { collidersPath, readPublicFile } from '../test-files.test-helpers.js';
+import { colliderPrimitives, meshPositions, readGlb } from '../glb.js';
+import { AIRCRAFT_IDS, collidersPath, readPublicFile } from '../test-files.test-helpers.js';
 import {
   closestPoint,
   contains,
@@ -55,6 +55,24 @@ describe('colliderPrimitives', () => {
     expect(names).toContain('Prop_1');
     expect(names).toContain('Nacelle_L');
     expect(names).toContain('Gear_R');
+  });
+});
+
+// The colliders file gives capsules and spheres as radius and segment length (USF `ColliderData`);
+// read as full sizes they came out half as thick as the aircraft and wrecks sank into the ground.
+describe.each(AIRCRAFT_IDS)('primitives of %s against their collider meshes', (id) => {
+  it('have the size of the mesh drawn for them', async () => {
+    const glb = readGlb(await readPublicFile(collidersPath(id)));
+    for (const p of colliderPrimitives(glb)) {
+      const mesh = meshPositions(glb, `COL_${p.name}_${p.shape}`);
+      for (const k of ['x', 'y', 'z'] as const) {
+        const half = Math.max(...mesh.map((v) => Math.abs(v[k] - p.center[k])));
+        const own = Math.max(...corners(p).map((v) => Math.abs(v[k] - p.center[k])));
+        // the 16-sided meshes stay a few per cent inside the round shape
+        expect(half / own, `${p.name} ${k}`).toBeGreaterThan(0.93);
+        expect(half / own, `${p.name} ${k}`).toBeLessThan(1.001);
+      }
+    }
   });
 });
 

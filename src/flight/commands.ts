@@ -41,6 +41,8 @@ export interface PilotCommands {
   readonly gearToggle: boolean;
   /** Airbrakes out or in (aircraft that have them). */
   readonly airbrakeToggle: boolean;
+  /** Streams the brake parachute; pressed again, drops it. Aircraft that have one. */
+  readonly brakeChute: boolean;
   readonly reset: boolean;
 }
 
@@ -76,6 +78,7 @@ export function readCommands(input: InputReader): PilotCommands {
     brakes: input.isDown('brakes') ? 1 : 0,
     gearToggle: input.pressed('gear'),
     airbrakeToggle: input.pressed('airbrake'),
+    brakeChute: input.pressed('brakeChute'),
     reset: input.pressed('reset'),
   };
 }

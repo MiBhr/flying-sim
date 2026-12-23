@@ -58,13 +58,23 @@ export function stripAlpha(strip: Strip, vLocal: Vec3): number {
   return Math.atan2(-vec3Dot(vLocal, strip.normal), vec3Dot(vLocal, strip.chordDir));
 }
 
+const NO_DEFLECTIONS: ReadonlyMap<string, number> = new Map();
+
 /**
  * Section pitching moment of `strip` (body frame torque): `cm_ac · q · S · c` about the strip's
  * span, nose down for negative `cm_ac`, faded with cos²α so that it vanishes in reversed or
- * broadside flow (assumed; flap-induced Δcm not modelled).
+ * broadside flow (assumed). A flap adds its Δcm where the flight data gives one.
  */
-export function stripMoment(strip: Strip, vLocal: Vec3, rho: number): Vec3 {
-  const cm = strip.airfoil.cmAc;
+export function stripMoment(
+  strip: Strip,
+  vLocal: Vec3,
+  rho: number,
+  deflections: ReadonlyMap<string, number> = NO_DEFLECTIONS,
+): Vec3 {
+  let cm = strip.airfoil.cmAc;
+  for (const c of strip.controls) {
+    cm += (c.cmPerRad ?? 0) * (deflections.get(c.control) ?? 0) * c.fraction;
+  }
   if (cm === 0) {
     return VEC3_ZERO;
   }

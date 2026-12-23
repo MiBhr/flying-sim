@@ -79,6 +79,27 @@ function reflectionsOnly(shader: WebGLProgramParametersWithUniforms): void {
   );
 }
 
+/** For the materials below: ambient occlusion from the model file dims the light of sky and ground. */
+const OCCLUSION = /* glsl */ `
+reflectedLight.indirectDiffuse *= vColor.r;
+reflectedLight.indirectSpecular *= vColor.r;
+`;
+
+/**
+ * The same for a material whose vertex colours hold ambient occlusion (its generator says so:
+ * `extras.color0`): they must not dim the Sun, so they are taken off the colour.
+ */
+function reflectionsAndOcclusion(shader: WebGLProgramParametersWithUniforms): void {
+  reflectionsOnly(shader);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <color_fragment>', '')
+    .replace('#include <aomap_fragment>', `#include <aomap_fragment>${OCCLUSION}`);
+}
+
+function hasOcclusion(m: Material): boolean {
+  return (m as MeshStandardMaterial).vertexColors && m.userData.color0 === 'occlusion';
+}
+
 function isStandard(m: Material): m is MeshStandardMaterial {
   return (m as { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial === true;
 }
@@ -160,7 +181,7 @@ class SkyLightView {
         m.envMapIntensity = REFLECTION;
         // a material with a shader of its own (the propeller disc) keeps it
         if (m.onBeforeCompile === Material.prototype.onBeforeCompile) {
-          m.onBeforeCompile = reflectionsOnly;
+          m.onBeforeCompile = hasOcclusion(m) ? reflectionsAndOcclusion : reflectionsOnly;
         }
         m.needsUpdate = true;
       }

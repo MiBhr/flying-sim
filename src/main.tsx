@@ -77,7 +77,8 @@ import {
 import { TerrainCover, uncover } from './terrain-loading.js';
 import { chooseTerrainSource } from './terrain-source.js';
 import { TreeLayer } from './tree-renderer.js';
-import { MapTrees } from './trees.js';
+import { MapTrees, treesOf } from './trees.js';
+import { WoodTrees } from './woods.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
@@ -118,8 +119,9 @@ await waitForGuard(terrain);
 const ground = terrainGround(terrain);
 const groundHeight = (x: number, z: number): number => ground(x, z).heightM;
 const trees = new MapTrees(terrain, groundHeight);
+const woods = new WoodTrees(terrain, groundHeight);
 // the buildings and trees the aircraft and its debris can hit (damage model §9)
-const obstacles = mapObstacles(terrain, trees);
+const obstacles = mapObstacles(terrain, treesOf([trees, woods]));
 
 // The flight model: aircraft with flight data fly, from the runway of their field (src/home.ts) on their wheels,
 // or with ?start=air from 1000 m above it on the same heading; the others are shown at the start
@@ -129,14 +131,18 @@ const airframe =
   flightData === undefined
     ? undefined
     : buildAirframe(await fetchAircraftFiles(aircraft), flightData);
-const startKind = startFromSearch(window.location.search);
+// a field without a runway (Bogatynia) is only for starting in the air
+const startKind = FIELD.airOnly === undefined ? startFromSearch(window.location.search) : 'air';
 const yawRad = (-HOME_HEADING_DEG * Math.PI) / 180;
 const start =
   airframe === undefined
     ? undefined
     : startKind === 'ground'
       ? onSlope(turnedStart(groundStart(airframe, ground), yawRad), ground)
-      : turnedStart(airStart(airframe, ground, DATUM_ALTITUDE_M), yawRad);
+      : turnedStart(
+          airStart(airframe, ground, DATUM_ALTITUDE_M, FIELD.airOnly?.heightAboveGroundM),
+          yawRad,
+        );
 const world = createWorld();
 const scene = createScene(
   world,
@@ -418,6 +424,7 @@ createRoot(container).render(
         {!OFF.has('trees') && (
           <TreeLayer
             trees={trees}
+            woods={woods}
             groundHeight={groundHeight}
             craft={scene.craft}
             shadowBox={OFF.has('shadows') ? undefined : SHADOW_BOX}

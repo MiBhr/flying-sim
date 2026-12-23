@@ -11,8 +11,8 @@ const DEG = Math.PI / 180;
 export const G = 9.80665;
 export const idle = () => ({ axes: { throttle: -1 } });
 
-function lowestHullY(airframe: Airframe, rotation: Quat): number {
-  return Math.min(...airframe.hull.map((p) => quatRotateVec3(rotation, p).y));
+function lowestHullY(airframe: Airframe, rotation: Quat, hull = airframe.hull): number {
+  return Math.min(...hull.map((p) => quatRotateVec3(rotation, p).y));
 }
 
 function lowestWheelY(airframe: Airframe, rotation: Quat): number {
@@ -28,7 +28,10 @@ export function bellyTouchdown(sinkMs: number): (airframe: Airframe) => StartSpe
       ...s,
       kinematics: {
         ...k,
-        position: { ...k.position, y: -lowestHullY(airframe, k.rotation) + 0.005 },
+        position: {
+          ...k.position,
+          y: -lowestHullY(airframe, k.rotation, airframe.hullGearUp?.points) + 0.005,
+        },
         velocity: { ...k.velocity, y: -sinkMs },
       },
       state: {
@@ -76,7 +79,12 @@ export function threePoint(speedMs: number, sinkMs: number): (airframe: Airframe
       },
       state: {
         ...air.state,
-        cockpit: { ...air.state.cockpit, throttle: airframe.engines.map(() => 0) },
+        cockpit: {
+          ...air.state.cockpit,
+          throttle: airframe.engines.map(() => 0),
+          gearLever: 'down',
+        },
+        subsystems: { ...air.state.subsystems, gear: GEAR_DOWN },
       },
     };
   };

@@ -39,6 +39,9 @@ npm run model:check:bristol_f2b                                          # valid
 | `geom.py` | all dimensions; fuselage lofted from traced sections, boxy Hispano nose (shell / side / top / belly cowl panels with cut holes), flat radiator face with shutter columns, wings (four ailerons), tail, struts and wires, undercarriage, generator, V8 banks, exhausts, Vickers, propeller; node, mass-budget, control and collider registries |
 | `cockpit.py` | both cockpits: wooden girder inside, tanks, pilot's panel from the photo (8 dials, quadrant, cylinder, placard, knob plate, box, bow tube), compass, stick, rudder bar, throttle, Vickers cocking handle, seat, coaming, windscreen, Aldis sight; observer's Scarff ring + Lewis, swivel seat, drums, tank cocks |
 | `textures.py`, `lib/texgen.py` | procedural textures (fixed seeds): markings atlas ("H·1279", "20·48", chequerboards, "8"), dial atlas (graduations only, no legends), wood |
+| `skin.py` | the skin atlas: colour, relief and roughness of fabric and cowl, drawn in metres at their place on the aircraft (see "Surface"); `python3 skin.py <dir>` writes the three images for a look (needs Pillow) |
+| `lib/skinkit.py`, `lib/surface.py` | atlas and paint layers of `skin.py`; its material nodes and UVs in Blender |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `lib/meshkit.py`, `lib/measure.py` | mesh primitives; planform rasteriser and mass properties |
 | `build.py` | Blender objects, materials, UVs, modifiers (solidify, boolean cuts), LODs, colliders, `extras.fsim` -> `out/*.blend`, `out/build_extras.json` |
 | `export.py` | plain `.glb` export (no Draco, no meshopt), extras into the JSON chunk, copy to `public/` |
@@ -69,6 +72,9 @@ The build is deterministic: two consecutive build + export runs give byte-identi
   `Cockpit_LOD1` is the single reduced mesh of both cockpits for views from outside.
 - `extras.hidden = true` (`Prop_1_Disc`): hidden until the application shows it.
 - Markings are separate meshes 4 mm above the skin (`*_Markings`, alpha mask).
+  Their second UV set (`TEXCOORD_1`) is their place on the skin atlas: ribs and tapes show through the paint.
+- `COLOR_0` of every mesh is **ambient occlusion**, not a colour; the materials say so with
+  `extras.color0 = "occlusion"`. The application takes it off the light of sky and ground only.
 - Left/right parts are mirror images about x = 0 (checked to 1 mm), except the engine side: the left
   cylinder bank is set back 35 mm against the right one (side-by-side connecting rods), so
   `Engine_Bank_L`, `Exhaust_L`, `Engine_Plugs_L` and `Cowl_Side_L` (its bank cut) are not mirror images.
@@ -166,7 +172,7 @@ quarter-chord points 0.5 m from the centre line; `stagger_m` the leading-edge of
 
 Collision file: `COL_Hull` (convex hull, 107 vertices, encloses every visual vertex within 0.02 m),
 `COL_Bounds_box`, primitives `COL_Fuselage_capsule`, `COL_Wing_Upper_L/R_box`, `COL_Wing_Lower_L/R_box`,
-`COL_StabH_box`, `COL_StabV_box`, `COL_Nose_sphere`, `COL_Gear_box`.
+`COL_StabH_box`, `COL_StabV_box`, `COL_Nose_box`, `COL_Gear_box`.
 
 ## Calibration
 
@@ -276,6 +282,33 @@ inboard-aft; lower underside red at inboard-forward and outboard-aft. Each wing 
 side chord - 0.08 m against the tip curve, split at the aileron hinge: the part ahead of it is static
 (`Wing_*_Markings`), the part behind it moves with the aileron (`Aileron_*_Markings`).
 
+## Surface
+
+Fabric, painted metal and wheel covers (`Mat_Olive_Drab`, `Mat_Linen`, `Mat_Cowl_Grey`, `Mat_Wheel_Cover`)
+share one atlas (`skin.py`): `Tex_Skin` (colour, 2048 px), `Tex_Skin_Normal` (relief, 2048 px) and
+`Tex_Skin_ORM` (G roughness, B metalness, R unused; 1024 px). Scale: 300 px/m on wings and fuselage sides,
+270 on the cowl, 230 on the tail. Port and starboard use the same part of the atlas, and so do the upper and
+the lower wing.
+
+| what | value | source |
+|---|---|---|
+| wing ribs, 15 a side | spacing 0.36 .. 0.43 m | plan top view, right wing, measured on the scan at 69.3 px/m |
+| nose riblets | two between each pair of ribs, to 13 % of the chord | plan top view |
+| tailplane / elevator ribs | 4 / 5 a side | plan top view (mean of the two sides) |
+| fin / rudder ribs | 3 upright / 2 sloping | plan side view |
+| girder uprights showing through the fuselage fabric | s 3.7 .. 5.6 m | plan structure view |
+| lacing along the longerons | aft of the observer | plan side view (serrated edges); pitch 35 mm assumed |
+| spars and ribs dark on the linen underside | at the drawn spars and ribs | assumed (clear-doped linen lets light through) |
+| sag of the fabric between ribs | 6 mm on 0.37 m | assumed |
+| rib tapes, stitches | 40 mm wide, pitch 75 mm | assumed |
+| drain eyelets | one a bay at the trailing edge | assumed |
+| fading, dirt, mud, oil and soot | from the engine and the exhaust stubs aft, mud on wheels and belly | assumed |
+| wood grain of the struts | `Tex_Wood_Strut` | assumed; varnished wood [photo] |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest; the propeller, glass and the
+markings shade nothing. It is kept in vertices and not in a texture, so that the parts without UVs get it too and
+no further image is needed.
+
 ## Plan coverage
 
 Status `modelled` = geometry; `texture-only` = paint/decal; `omitted(reason)` = not built.
@@ -344,7 +377,7 @@ Status `modelled` = geometry; `texture-only` = paint/decal; `omitted(reason)` = 
 | cockpit tris | 12 228 | 1 552 (`Cockpit_LOD1`) | - | 60 000 |
 | engine bay tris | 1 662 | 740 | 388 | 60 000 |
 
-Textures 16.7 MB in memory (4 images), visual file ≈ 2.8 MB, colliders ≈ 0.06 MB.
+Textures 65.0 MB in memory (8 images), visual file ≈ 8.7 MB, colliders ≈ 0.06 MB.
 
 ## Deviations
 

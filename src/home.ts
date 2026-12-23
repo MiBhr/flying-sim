@@ -13,7 +13,7 @@ interface Place {
   readonly longitudeDeg: number;
 }
 
-export type FieldId = 'jelenia_gora' | 'liberec' | 'malbork';
+export type FieldId = 'jelenia_gora' | 'liberec' | 'malbork' | 'bogatynia';
 
 /** The runway's surface, for its drawing (src/runway-surface.tsx). */
 export interface RunwaySurface {
@@ -33,6 +33,11 @@ interface FieldSpec {
   readonly surface: RunwaySurface;
   /** Published aerodrome elevation above sea level, m. */
   readonly elevationM: number;
+  /**
+   * A place to start in the air, with no airfield: no runway is drawn, the aircraft always starts
+   * airborne, level, this high above the ground (m), on the heading from `runway.start` to `far`.
+   */
+  readonly airOnly?: { readonly heightAboveGroundM: number };
 }
 
 const FIELD_SPECS: Readonly<Record<FieldId, FieldSpec>> = {
@@ -79,6 +84,22 @@ const FIELD_SPECS: Readonly<Record<FieldId, FieldSpec>> = {
     },
     elevationM: 6,
   },
+  // Bogatynia (Poland, the Neisse valley by the Turów mine, 50.90 N 14.95 E): no airfield, the
+  // Cessna 172 starts airborne above it, ground about 250 m, 750 m above it = about 1000 m above
+  // sea level, heading 100° (east, along the valley towards the Jizera mountains). `runway` is only
+  // the line that gives the heading (1 km); the elevation (~250 m, assumed from the map) only
+  // places the frame, the ground is wherever the terrain has it.
+  bogatynia: {
+    label: 'Bogatynia',
+    code: 'Bogatynia',
+    runway: {
+      start: { latitudeDeg: 50.9, longitudeDeg: 14.95 },
+      far: { latitudeDeg: 50.898436, longitudeDeg: 14.964022 },
+    },
+    surface: { kind: 'grass', widthM: 50 },
+    elevationM: 250,
+    airOnly: { heightAboveGroundM: 750 },
+  },
 };
 
 /** How far in from the end of the runway the aircraft starts, m. */
@@ -92,6 +113,7 @@ export interface Field {
   readonly code: string;
   readonly runway: FieldSpec['runway'];
   readonly surface: RunwaySurface;
+  readonly airOnly: FieldSpec['airOnly'];
   readonly runwayLengthM: number;
   /** Take-off direction, degrees clockwise from true north. */
   readonly headingDeg: number;
@@ -104,7 +126,7 @@ export interface Field {
 }
 
 function makeField(id: FieldId): Field {
-  const { label, code, runway, surface, elevationM } = FIELD_SPECS[id];
+  const { label, code, runway, surface, elevationM, airOnly } = FIELD_SPECS[id];
   const { start, far } = runway;
   // east and north from the starting end to the other one, m (on the local sphere: exact to 0.5 %)
   const east =
@@ -118,6 +140,7 @@ function makeField(id: FieldId): Field {
     code,
     runway,
     surface,
+    airOnly,
     runwayLengthM,
     headingDeg: (Math.atan2(east, north) / RAD + 360) % 360,
     location: {
@@ -132,11 +155,12 @@ export const FIELDS: Readonly<Record<FieldId, Field>> = {
   jelenia_gora: makeField('jelenia_gora'),
   liberec: makeField('liberec'),
   malbork: makeField('malbork'),
+  bogatynia: makeField('bogatynia'),
 };
 
 /**
- * The field an aircraft starts from: the Albatros from Liberec, the FA-50 and the F-35A from
- * Malbork, every other from Jelenia Góra.
+ * The field an aircraft starts from: the Albatros from Liberec, the FA-50, the F-35A and the
+ * MiG-29 from Malbork, the Cessna 172 in the air above Bogatynia, every other from Jelenia Góra.
  */
 export function fieldOf(aircraft: AircraftId): FieldId {
   switch (aircraft) {
@@ -144,7 +168,10 @@ export function fieldOf(aircraft: AircraftId): FieldId {
       return 'liberec';
     case 'fa50':
     case 'f35':
+    case 'mig29':
       return 'malbork';
+    case 'cessna172':
+      return 'bogatynia';
     default:
       return 'jelenia_gora';
   }

@@ -172,6 +172,18 @@ function extrasVec(e: Readonly<Record<string, unknown>>, key: string, name: stri
 }
 
 /**
+ * Full extents of a collider. The file keeps the USF `ColliderData` convention: box: full edge
+ * lengths; sphere: x = radius; capsule: x = radius, y = segment length between the caps.
+ */
+function fullSize(shape: PrimitiveShape, s: Vec3): Vec3 {
+  if (shape === 'box') {
+    return s;
+  }
+  const d = 2 * s.x;
+  return { x: d, y: shape === 'capsule' ? s.y + d : d, z: d };
+}
+
+/**
  * The part primitives of a colliders file (damage model spec §1): every `COL_<Name>_<shape>` node
  * but `COL_Bounds_*`, with its offset, orientation (XYZ Euler, degrees) and full size.
  */
@@ -183,12 +195,13 @@ export function colliderPrimitives(glb: Glb): readonly Primitive[] {
       continue;
     }
     const name = m[1] as string;
+    const shape = m[2] as PrimitiveShape;
     out.push({
       name,
-      shape: m[2] as PrimitiveShape,
+      shape,
       center: extrasVec(node.extras, 'offset', name),
       rotation: quatFromEulerDeg(extrasVec(node.extras, 'orientation_deg', name)),
-      size: extrasVec(node.extras, 'size', name),
+      size: fullSize(shape, extrasVec(node.extras, 'size', name)),
     });
   }
   return out;

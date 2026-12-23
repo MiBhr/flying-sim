@@ -9,6 +9,8 @@ export const AIRCRAFT = [
   { id: 'pzl_los', label: 'PZL.37B Łoś' },
   { id: 'fa50', label: 'KAI FA-50GF' },
   { id: 'f35', label: 'Lockheed Martin F-35A "Husarz"' },
+  { id: 'mig29', label: 'MiG-29A' },
+  { id: 'cessna172', label: 'Cessna 172S Skyhawk SP' },
 ] as const;
 
 export type AircraftId = (typeof AIRCRAFT)[number]['id'];

@@ -30,6 +30,8 @@ export interface FlightOutputs {
   readonly iasMs: number;
   readonly tasMs: number;
   readonly altitudeM: number;
+  /** Height of the centre of mass above the ground below it. */
+  readonly heightAboveGroundM?: number;
   readonly verticalSpeedMs: number;
   readonly alphaRad: number;
   readonly betaRad: number;
@@ -128,6 +130,7 @@ export const NO_COMMANDS: PilotCommands = {
   brakes: 0,
   gearToggle: false,
   airbrakeToggle: false,
+  brakeChute: false,
   reset: false,
 };
 

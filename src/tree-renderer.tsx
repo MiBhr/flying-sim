@@ -1,9 +1,10 @@
-// Draws the trees of the map (src/trees.ts) round the camera, at two levels of detail
-// (src/tree-lod.ts): far ones instanced in one mesh per map tile and kind (so tiles off screen, and
-// outside the Sun's shadow box, are culled), near ones in full (src/tree-models.ts: limbs and
-// textured leaf cards), one mesh per archetype and part, refilled as the camera moves. All cast and
-// receive the Sun's shadow; outside its box a soft ellipse stands in for it (src/tree-shadows.ts).
-// Lambert materials: foliage has no gloss, and they cost less than physically based ones. Tiles come and go as the camera moves, one a frame.
+// Draws the trees of the map (src/trees.ts) and of its woods (src/woods.ts) round the camera, at two
+// levels of detail (src/tree-lod.ts): near ones in full (src/tree-models.ts: limbs and textured leaf
+// cards), one mesh per archetype and part, refilled as the camera moves; far ones as a picture of
+// that model on a card (src/tree-impostors.ts), one mesh per tile, so tiles off screen are culled.
+// The near ones cast and receive the Sun's shadow; outside its box a soft ellipse stands in for it
+// (src/tree-shadows.ts). Lambert materials: foliage has no gloss, and they cost less than
+// physically based ones. Tiles come and go as the camera moves, one a frame.
 
 import { useFrame } from '@react-three/fiber';
 import type { Vec3 } from '@usf/core';
@@ -15,10 +16,12 @@ import {
   type BufferGeometry,
   type Camera,
   ClampToEdgeWrapping,
+  Color,
   DataTexture,
   DoubleSide,
   Group,
   InstancedBufferAttribute,
+  type InstancedBufferGeometry,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -30,11 +33,14 @@ import {
   Quaternion,
   RGBADepthPacking,
   RGBAFormat,
+  type ShaderMaterial,
   SRGBColorSpace,
   Vector3,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
-import { unitTreeGeometry } from './far-tree.js';
-import { NEAR_M, REFILL_M, treeLodUniforms, withTreeLod } from './tree-lod.js';
+import { createImpostorMaterial, createImpostors, keptAt, takePictures } from './tree-impostors.js';
+import { NEAR_M, onlyNear, REFILL_M, treeLodUniforms } from './tree-lod.js';
 import { leafTexture, TREE_VARIANTS, treeModel, treeVariant } from './tree-models.js';
 import {
   castOf,
@@ -43,20 +49,32 @@ import {
   shadowBoxOnGround,
   treeShadowUniforms,
 } from './tree-shadows.js';
-import type { MapTrees, Tree, TreeKind, TreeTile } from './trees.js';
+import type { Tree, TreeKind, TreeSource, TreeTile } from './trees.js';
 
-/** Trees of the tiles this near the camera are drawn, m: past it a tree is under a pixel or two. */
+/** Single trees are drawn to this distance, m: past it a tree is under a pixel or two. */
 const VIEW_M = 5000;
-/** A tile farther than this is drawn with the simplest trees, m: there a tree is under 8 pixels. */
-const DISTANT_M = 1800;
+/** The trees of the woods are drawn to this distance, m; past it the ground's own colour does. */
+const WOODS_VIEW_M = 2500;
+/** The stand-in shadows are drawn to this distance, m. */
+const SHADOWS_VIEW_M = 1500;
 const KINDS: readonly TreeKind[] = ['broadleaf', 'conifer'];
 /** Leaf texels below this alpha are cut out. */
 const LEAF_ALPHA_TEST = 0.45;
 
-/** A tree's instance colour: its own shade of the kind's colours. */
-function shadeOf(t: Tree): [number, number, number] {
-  const s = 0.8 + 0.35 * t.shade;
-  return [s * 0.97, s, s * 0.92];
+/** What the models' colours are multiplied by, near and far: duller, as on the photographs. */
+const LEAF_TINT: Readonly<Record<TreeKind, Color>> = {
+  broadleaf: new Color(0.75, 0.68, 1.6),
+  conifer: new Color(1.7, 1.15, 1.9),
+};
+const BARK_TINT = new Color(0.55, 0.7, 0.8);
+
+/** How bright a tree is among those of its kind. */
+const shadeOf = (t: Tree): number => 0.8 + 0.35 * t.shade;
+
+/** From the viewer to the nearest a mesh can be, m. */
+function distanceTo(eye: Vector3, mesh: Mesh): number {
+  const sphere = mesh.geometry.boundingSphere;
+  return sphere === null ? 0 : Math.max(0, eye.distanceTo(sphere.center) - sphere.radius);
 }
 
 function leafMap(kind: TreeKind): DataTexture {
@@ -83,22 +101,29 @@ interface NearArchetype {
 }
 
 interface TreeMaterials {
-  readonly far: MeshLambertMaterial;
-  readonly farDepth: MeshDepthMaterial;
   readonly bark: MeshLambertMaterial;
   readonly barkDepth: MeshDepthMaterial;
   readonly leaves: Record<TreeKind, MeshLambertMaterial>;
   readonly leavesDepth: Record<TreeKind, MeshDepthMaterial>;
 }
 
+/** The trees of one source, and how they are drawn. */
+interface Layer {
+  readonly source: TreeSource;
+  readonly rangeM: number;
+  /** Drawn thinner with distance. */
+  readonly wood: boolean;
+  readonly drawn: Map<string, DrawnTile>;
+  /** Made with the pictures, when there is a renderer. */
+  farMaterial: ShaderMaterial | undefined;
+}
+
 /** A tile's trees as the GPU takes them, and its far meshes. */
 interface DrawnTile {
   readonly tile: TreeTile;
-  /** Per tree: its instance matrix (16), colour (3) and archetype. */
-  readonly matrices: Float32Array;
-  readonly colours: Float32Array;
+  /** Per tree. */
   readonly archetypeOf: Uint8Array;
-  readonly far: readonly { readonly kind: TreeKind; readonly mesh: InstancedMesh }[];
+  readonly far: Mesh<InstancedBufferGeometry> | undefined;
   readonly shadows: Mesh | undefined;
 }
 
@@ -113,50 +138,55 @@ class TreeView {
   readonly group = new Group();
   private readonly uniforms = treeLodUniforms();
   private readonly materials: TreeMaterials;
-  private readonly farGeometry: Record<TreeKind, BufferGeometry>;
-  private readonly distantGeometry: Record<TreeKind, BufferGeometry>;
   private readonly firstOf: Readonly<Record<TreeKind, number>>;
   private readonly archetypes: NearArchetype[] = [];
-  private readonly drawn = new Map<string, DrawnTile>();
+  private readonly layers: readonly Layer[];
+  private pictures: WebGLRenderTarget | undefined;
+  private readonly maps: Readonly<Record<TreeKind, DataTexture>>;
   private filledAt: Vector3 | undefined;
-  private readonly shadowUniforms = treeShadowUniforms();
+  private readonly shadowUniforms = treeShadowUniforms(SHADOWS_VIEW_M);
   private readonly shadowMaterial = createTreeShadowMaterial(this.shadowUniforms);
 
   constructor(
-    private readonly trees: MapTrees,
+    trees: TreeSource,
+    woods: TreeSource,
     private readonly groundHeight: (x: number, z: number) => number,
   ) {
+    this.layers = [
+      { source: trees, rangeM: VIEW_M, wood: false },
+      { source: woods, rangeM: WOODS_VIEW_M, wood: true },
+    ].map((l) => ({
+      ...l,
+      drawn: new Map<string, DrawnTile>(),
+      farMaterial: undefined,
+    }));
     const u = this.uniforms;
     const depth = (map?: DataTexture): MeshDepthMaterial =>
       new MeshDepthMaterial({
         depthPacking: RGBADepthPacking,
         ...(map === undefined ? {} : { map, alphaTest: LEAF_ALPHA_TEST, side: DoubleSide }),
       });
-    const maps: Record<TreeKind, DataTexture> = {
-      broadleaf: leafMap('broadleaf'),
-      conifer: leafMap('conifer'),
-    };
+    const maps = { broadleaf: leafMap('broadleaf'), conifer: leafMap('conifer') };
+    this.maps = maps;
     const leaves = (kind: TreeKind): MeshLambertMaterial =>
-      withTreeLod(
+      onlyNear(
         new MeshLambertMaterial({
           map: maps[kind],
+          color: LEAF_TINT[kind],
           vertexColors: true,
           alphaTest: LEAF_ALPHA_TEST,
           side: DoubleSide,
         }),
         u,
-        'near',
         true,
       );
     this.materials = {
-      far: withTreeLod(new MeshLambertMaterial({ vertexColors: true }), u, 'far'),
-      farDepth: withTreeLod(depth(), u, 'far'),
-      bark: withTreeLod(new MeshLambertMaterial({ vertexColors: true }), u, 'near'),
-      barkDepth: withTreeLod(depth(), u, 'near'),
+      bark: onlyNear(new MeshLambertMaterial({ vertexColors: true, color: BARK_TINT }), u),
+      barkDepth: onlyNear(depth(), u),
       leaves: { broadleaf: leaves('broadleaf'), conifer: leaves('conifer') },
       leavesDepth: {
-        broadleaf: withTreeLod(depth(maps.broadleaf), u, 'near'),
-        conifer: withTreeLod(depth(maps.conifer), u, 'near'),
+        broadleaf: onlyNear(depth(maps.broadleaf), u),
+        conifer: onlyNear(depth(maps.conifer), u),
       },
     };
 
@@ -167,58 +197,50 @@ class TreeView {
         this.archetypes.push({ ...model, kind, meshes: undefined, capacity: 0 });
       }
     }
-
-    this.farGeometry = {
-      broadleaf: unitTreeGeometry('broadleaf'),
-      conifer: unitTreeGeometry('conifer'),
-    };
-    this.distantGeometry = {
-      broadleaf: unitTreeGeometry('broadleaf', true),
-      conifer: unitTreeGeometry('conifer', true),
-    };
   }
 
-  private draw(tile: TreeTile): DrawnTile {
-    const { trees } = tile;
-    const matrices = new Float32Array(trees.length * 16);
-    const colours = new Float32Array(trees.length * 3);
-    const archetypeOf = new Uint8Array(trees.length);
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    trees.forEach((t, i) => {
-      q.setFromAxisAngle(up, t.yawRad);
-      m.compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.crownM, t.heightM, t.crownM));
-      m.toArray(matrices, i * 16);
-      colours.set(shadeOf(t), i * 3);
-      archetypeOf[i] = this.firstOf[t.kind] + treeVariant(t);
-    });
-    const far: { kind: TreeKind; mesh: InstancedMesh }[] = [];
-    for (const kind of KINDS) {
-      const ids = trees.flatMap((t, i) => (t.kind === kind ? [i] : []));
-      if (ids.length === 0) {
-        continue;
+  private draw(tile: TreeTile, layer: Layer, farMaterial: ShaderMaterial): DrawnTile {
+    const { trees, casters } = tile;
+    const archetypeOf = Uint8Array.from(trees, (t) => this.firstOf[t.kind] + treeVariant(t));
+    const { rangeM, wood } = layer;
+    const far =
+      trees.length > 0
+        ? createImpostors(trees, archetypeOf, shadeOf, farMaterial, rangeM, wood)
+        : undefined;
+    const shadows =
+      casters.length > 0
+        ? createTreeShadows(casters, this.groundHeight, this.shadowMaterial)
+        : undefined;
+    for (const mesh of [far, shadows]) {
+      if (mesh !== undefined) {
+        this.group.add(mesh);
       }
-      const mesh = new InstancedMesh(this.farGeometry[kind], this.materials.far, ids.length);
-      mesh.customDepthMaterial = this.materials.farDepth;
-      const colour = new InstancedBufferAttribute(new Float32Array(ids.length * 3), 3);
-      mesh.instanceColor = colour;
-      ids.forEach((i, k) => {
-        mesh.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), k * 16);
-        colour.array.set(colours.subarray(i * 3, i * 3 + 3), k * 3);
-      });
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      this.group.add(mesh);
-      far.push({ kind, mesh });
     }
-    let shadows: Mesh | undefined;
-    if (trees.length > 0) {
-      shadows = createTreeShadows(trees, this.groundHeight, this.shadowMaterial);
-      this.group.add(shadows);
+    return { tile, archetypeOf, far, shadows };
+  }
+
+  /** The far trees' pictures and materials, made at the first frame. */
+  private prepare(renderer: WebGLRenderer): void {
+    if (this.pictures !== undefined) {
+      return;
     }
-    return { tile, matrices, colours, archetypeOf, far, shadows };
+    this.pictures = takePictures(
+      renderer,
+      this.archetypes.map((a) => ({
+        ...a,
+        leafMap: this.maps[a.kind],
+        barkTint: BARK_TINT,
+        leafTint: LEAF_TINT[a.kind],
+      })),
+    );
+    for (const layer of this.layers) {
+      layer.farMaterial = createImpostorMaterial(
+        this.pictures.texture,
+        this.archetypes.length,
+        this.uniforms,
+        layer.wood,
+      );
+    }
   }
 
   /** Turns the stand-in shadows with the Sun, and leaves out the ground under the shadow map. */
@@ -235,41 +257,45 @@ class TreeView {
   }
 
   /** Follows the camera: the split's viewer position, the tiles in view and the near trees. */
-  update(camera: Camera): void {
+  update(camera: Camera, renderer: WebGLRenderer): void {
+    this.prepare(renderer);
     const eye = this.uniforms.uTreeViewer.value;
     camera.getWorldPosition(eye);
-    const wanted = new Set<string>();
     let changed = false;
-    for (const key of this.trees.keysAround(eye.x, eye.z, VIEW_M)) {
-      const id = `${key.x},${key.y}`;
-      wanted.add(id);
-      if (changed || this.drawn.has(id)) {
-        continue;
+    for (const layer of this.layers) {
+      const wanted = new Set<string>();
+      for (const key of layer.source.keysAround(eye.x, eye.z, layer.rangeM)) {
+        const id = `${key.x},${key.y}`;
+        wanted.add(id);
+        if (changed || layer.drawn.has(id) || layer.farMaterial === undefined) {
+          continue;
+        }
+        const tile = layer.source.tile(key);
+        if (tile !== undefined) {
+          layer.drawn.set(id, this.draw(tile, layer, layer.farMaterial));
+          changed = tile.trees.length > 0;
+        }
       }
-      const tile = this.trees.tile(key);
-      if (tile !== undefined) {
-        this.drawn.set(id, this.draw(tile));
-        changed = true;
-      }
-    }
-    for (const [id, d] of this.drawn) {
-      if (!wanted.has(id)) {
-        for (const { mesh } of d.far) {
-          this.group.remove(mesh);
-          mesh.dispose();
+      for (const [id, d] of layer.drawn) {
+        if (!wanted.has(id)) {
+          for (const mesh of [d.far, d.shadows]) {
+            if (mesh !== undefined) {
+              this.group.remove(mesh);
+              mesh.geometry.dispose();
+            }
+          }
+          layer.drawn.delete(id);
+          continue;
+        }
+        if (d.far !== undefined && layer.wood) {
+          // the rest are past the distance they are drawn to, wherever they stand in the tile
+          d.far.geometry.instanceCount = Math.ceil(
+            d.tile.trees.length * keptAt(distanceTo(eye, d.far)),
+          );
         }
         if (d.shadows !== undefined) {
-          this.group.remove(d.shadows);
-          d.shadows.geometry.dispose();
+          d.shadows.visible = distanceTo(eye, d.shadows) < SHADOWS_VIEW_M;
         }
-        this.drawn.delete(id);
-        continue;
-      }
-      for (const { kind, mesh } of d.far) {
-        const sphere = mesh.boundingSphere;
-        const distant =
-          sphere !== null && eye.distanceTo(sphere.center) - sphere.radius > DISTANT_M;
-        mesh.geometry = (distant ? this.distantGeometry : this.farGeometry)[kind];
       }
     }
     const at = this.filledAt;
@@ -285,26 +311,37 @@ class TreeView {
   }
 
   private refill(x: number, z: number): void {
-    const byArchetype: { from: DrawnTile; i: number }[][] = this.archetypes.map(() => []);
-    for (const from of this.drawn.values()) {
-      for (const i of from.tile.grid.near(x, z, NEAR_M + REFILL_M)) {
-        byArchetype[from.archetypeOf[i] ?? 0]?.push({ from, i });
+    const byArchetype: Tree[][] = this.archetypes.map(() => []);
+    for (const { drawn } of this.layers) {
+      for (const { tile, archetypeOf } of drawn.values()) {
+        for (const i of tile.grid.near(x, z, NEAR_M + REFILL_M)) {
+          const tree = tile.trees[i];
+          if (tree !== undefined) {
+            byArchetype[archetypeOf[i] ?? 0]?.push(tree);
+          }
+        }
       }
     }
+    const m = new Matrix4();
+    const q = new Quaternion();
+    const up = new Vector3(0, 1, 0);
+    const foot = new Vector3();
+    const size = new Vector3();
+    const colour = new Color();
     this.archetypes.forEach((a, k) => {
       const trees = byArchetype[k] ?? [];
-      const meshes = this.meshesFor(a, trees.length);
-      const matrix = meshes.leaves.instanceMatrix;
-      const colour = meshes.leaves.instanceColor;
-      trees.forEach(({ from, i }, n) => {
-        matrix.array.set(from.matrices.subarray(i * 16, i * 16 + 16), n * 16);
-        colour?.array.set(from.colours.subarray(i * 3, i * 3 + 3), n * 3);
+      const { bark, leaves } = this.meshesFor(a, trees.length);
+      trees.forEach((t, n) => {
+        q.setFromAxisAngle(up, t.yawRad);
+        m.compose(foot.set(t.x, t.y, t.z), q, size.set(t.crownM, t.heightM, t.crownM));
+        leaves.setMatrixAt(n, m);
+        leaves.setColorAt(n, colour.setScalar(shadeOf(t)));
       });
-      meshes.leaves.count = trees.length;
-      meshes.bark.count = trees.length;
-      matrix.needsUpdate = true;
-      if (colour !== null) {
-        colour.needsUpdate = true;
+      leaves.count = trees.length;
+      bark.count = trees.length;
+      leaves.instanceMatrix.needsUpdate = true;
+      if (leaves.instanceColor !== null) {
+        leaves.instanceColor.needsUpdate = true;
       }
     });
   }
@@ -347,15 +384,16 @@ class TreeView {
         child.dispose();
       }
     }
-    for (const { shadows } of this.drawn.values()) {
-      shadows?.geometry.dispose();
+    for (const { drawn, farMaterial } of this.layers) {
+      for (const { far, shadows } of drawn.values()) {
+        far?.geometry.dispose();
+        shadows?.geometry.dispose();
+      }
+      farMaterial?.dispose();
     }
     this.shadowMaterial.dispose();
-    for (const g of [
-      ...Object.values(this.farGeometry),
-      ...Object.values(this.distantGeometry),
-      ...this.archetypes.flatMap((a) => [a.bark, a.leaves]),
-    ]) {
+    this.pictures?.dispose();
+    for (const g of this.archetypes.flatMap((a) => [a.bark, a.leaves])) {
       g.dispose();
     }
     const { leaves, leavesDepth, ...rest } = this.materials;
@@ -374,7 +412,8 @@ class TreeView {
 }
 
 export interface TreeLayerProps {
-  readonly trees: MapTrees;
+  readonly trees: TreeSource;
+  readonly woods: TreeSource;
   /** World height of the ground at (x, z). */
   readonly groundHeight: (x: number, z: number) => number;
   /** The aircraft, on which the Sun's shadow box is centred. */
@@ -383,12 +422,16 @@ export interface TreeLayerProps {
   readonly shadowBox: ShadowBox | undefined;
 }
 
-export function TreeLayer({ trees, groundHeight, craft, shadowBox }: TreeLayerProps): ReactNode {
+export function TreeLayer(props: TreeLayerProps): ReactNode {
+  const { trees, woods, groundHeight, craft, shadowBox } = props;
   const world = useWorld();
-  const view = useMemo(() => new TreeView(trees, groundHeight), [trees, groundHeight]);
+  const view = useMemo(
+    () => new TreeView(trees, woods, groundHeight),
+    [trees, woods, groundHeight],
+  );
   useEffect(() => () => view.dispose(), [view]);
-  useFrame(({ camera }) => {
-    view.update(camera);
+  useFrame(({ camera, gl }) => {
+    view.update(camera, gl);
     const sun = getEnvironment(world)?.sky.sun.directionWorld;
     if (sun !== undefined) {
       view.light(sun, world.get(craft, LocalTransform)?.position, shadowBox);

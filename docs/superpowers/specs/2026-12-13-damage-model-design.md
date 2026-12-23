@@ -104,8 +104,10 @@ Besides these, one part per engine propeller (`Prop_n`) and one per gear leg:
 - **Gear leg.** A leg is already a part with an ultimate load (§6.9). `COL_Gear*` boxes are the
   legs' parts; a leg belongs to the gear part whose box contains its contact point.
 
-**The fuselage is the root part.** Everything else is attached to it, except a propeller (attached
-to its engine's nose or nacelle part) and a gear leg (attached to its gear part).
+**The fuselage is the root part.** Its capsule has the radius of the thickest section, so parts
+attach towards its axis, not its surface. Everything else is attached to it, except a propeller (attached
+to its engine's nose or nacelle part), a gear leg (attached to its gear part) and a fin that stands
+clear of the fuselage (attached to the tailplane it touches, as on the Łoś).
 
 **What a part owns.** Each element of the airframe belongs to exactly one part, by containment in
 its primitive (nearest primitive by signed distance when none contains it; the fuselage last):
@@ -143,6 +145,14 @@ Every part except the fuselage gets an **ultimate load**:
 - an ultimate force F_ult and an ultimate moment M_ult at its attachment point;
 - each is 1.5 × the largest limit load the part meets in a set of design conditions.
 
+*Amended 2026-12-23, direction.* Engine mounts, nacelles and gear mounts have an ultimate load per
+body axis: 1.5 × the largest design load along that axis, and along the main axis (the one carrying
+the most) 1.5 × the largest design load as a whole, since the fitting is sized for its drag and side
+share too. A mount sized by a hard landing therefore holds less against a blow from ahead. Every
+other part has one strength for all directions: a wing or tail surface is not weaker fore and aft
+for the small loads it is designed for there (assumed: its spars stand further apart than they are
+deep), a propeller turns, and a leg is checked on its force alone.
+
 **Attachment point.** For a box this is the centre of the face nearest the root part's primitive,
 e.g. the root rib of a wing panel. A propeller's is its hub; a leg's is its strut top.
 
@@ -155,6 +165,11 @@ e.g. the root rib of a wing panel. A propeller's is its hub; a leg's is its stru
   engine mount, nacelles and anything with little aerodynamic load.
 - **(d) Gear.** The existing ultimate load of the leg (§6.9, from the design sink speed).
   Unchanged.
+  *Amended 2026-12-23:* the structure behind the gear is sized by the legs' limit loads on top of
+  the air loads of level flight sinking at the gear's design speed (the wings still lift at
+  touchdown), times the fitting factor 1.15 (CS 23.625; assumed for older aircraft), so that the
+  leg fails first. The legs' loads are taken level and in the attitude the aircraft stands in: a
+  taildragger's three-point landing, where the vertical leans forward in the body.
 - **(e) Propeller.** The blade's bending strength: its centrifugal load at rated rpm is its design
   load (assumed). A blade touching the ground while turning meets it within a fraction of a
   revolution, so a spinning propeller breaks on a strike. A stopped one breaks only under a large
@@ -187,7 +202,9 @@ whole aircraft's linear and angular acceleration this step: a + α × r + ω × 
 because USF applies exactly the forces the flight system writes.
 
 **Check.** A part breaks when |F_root| > F_ult or |M_root| > M_ult, with either taken per axis
-where its design load is directional, e.g. wing bending about the flight direction. Breaking is
+for the parts whose strength has a direction (section 2). After a break the step is solved again
+without the lost part; a part that this overloads breaks at the end of the step, once it has passed
+the load on, so that the aircraft does not go on through the obstacle. Breaking is
 checked in tree order, from the root outward: a wing that breaks takes its aileron, and a nose
 that breaks takes its propeller.
 
@@ -200,6 +217,9 @@ landings below the limit, and the tests check that (anti-goal "phantom breakage"
 A broken part leaves the airframe. `damagedAirframe(airframe, broken)` is pure and memoised per
 set of broken parts. It returns a new `Airframe` with:
 - the part's strips, hull points, body elements, legs and engines (thrust) removed;
+- the hull points of the parts that are left replaced by the extreme points of what is drawn of
+  them (as for debris, §6): the convex hull of the whole aircraft has few points on the fuselage,
+  so a wreck tipped into the ground (a gear part standing on its wheels keeps its own);
 - `massKg` and `inertiaBody` recomputed;
 - every body-frame position shifted so the origin stays at the new centre of mass.
 
@@ -248,8 +268,8 @@ A broken part becomes its own entity:
   angular velocity.
 
 **Each step it gets:**
-- **Contact:** its own hull points (the aircraft's hull points it owned) against the ground and
-  obstacles, through the same solver (`hullContactForce`), with its own mass and inertia. A part
+- **Contact:** the extreme points of its drawn meshes (without a visual model, the aircraft's hull
+  points it owned) against the ground and obstacles, through the same solver (`hullContactForce`), with its own mass and inertia. A part
   with fewer than 4 hull points uses the corners of its primitive.
 - **Drag:** a tumbling flat plate, Cd ≈ 1.2 on the part's projected area along its velocity
   (assumed). A wing panel flutters down; it does not glide away.

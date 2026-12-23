@@ -59,8 +59,6 @@ def build_all():
     marks, uv = tg.markings()
     dials, uv_dials = dials_atlas()
     out = {
-        "Tex_Lozenge": tg.lozenge(1024),
-        "Tex_Wing_Top": tg.streaked(512, (0.33, 0.37, 0.25), (0.035, 0.04, 0.03), 11),
         "Tex_Wood_Prop": tg.streaked(256, (0.42, 0.25, 0.12), (0.10, 0.07, 0.04), 5, stripes=6),
         "Tex_Markings": marks,
         "Tex_Dials": dials,

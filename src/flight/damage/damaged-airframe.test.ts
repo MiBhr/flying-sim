@@ -26,7 +26,8 @@ describe('descendants', () => {
 
 describe('breaksThisStep', () => {
   const m = model(D7.parts);
-  const strengths = m.parts.map(() => ({ forceN: 100, momentNm: 100 }));
+  const each = { x: 100, y: 100, z: 100 };
+  const strengths = m.parts.map(() => ({ forceN: each, momentNm: each }));
   const at = (ids: readonly string[]) =>
     m.parts.map((p) => ({
       forceN: ids.includes(p.id) ? { x: 0, y: 200, z: 0 } : ZERO,
@@ -64,10 +65,10 @@ describe('breaksThisStep', () => {
       forceN: ZERO,
       momentNm: p.id === 'StabV' || p.id === 'Fuselage' ? { x: 1e9, y: 0, z: 0 } : ZERO,
     }));
+    const inf = Number.POSITIVE_INFINITY;
+    const never = { x: inf, y: inf, z: inf };
     const s = m.parts.map((p) =>
-      p.kind === 'root'
-        ? { forceN: Number.POSITIVE_INFINITY, momentNm: Number.POSITIVE_INFINITY }
-        : { forceN: 100, momentNm: 100 },
+      p.kind === 'root' ? { forceN: never, momentNm: never } : { forceN: each, momentNm: each },
     );
     expect(breaksThisStep(m, s, roots, new Set())).toEqual(['StabV']);
   });

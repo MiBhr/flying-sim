@@ -1386,8 +1386,8 @@ def build():
                   nodes=["Stab_H_L", "Stab_H_R", "Elevator_L_Mesh", "Elevator_R_Mesh"]))
     C.append(dict(name="COL_StabV_R_box", shape="box", nodes=["Stab_V_R", "Rudder_R_Mesh"]))
     C.append(dict(name="COL_StabV_L_box", shape="box", nodes=["Stab_V_L", "Rudder_L_Mesh"]))
-    C.append(dict(name="COL_Prop_1_sphere", shape="sphere", nodes=["Engine_L", "Prop_1_Mesh"]))
-    C.append(dict(name="COL_Prop_2_sphere", shape="sphere", nodes=["Engine_R", "Prop_2_Mesh"]))
+    C.append(dict(name="COL_Prop_1_box", shape="box", nodes=["Prop_1_Mesh"]))
+    C.append(dict(name="COL_Prop_2_box", shape="box", nodes=["Prop_2_Mesh"]))
     C.append(dict(name="COL_Gear_R_box", shape="box", nodes=["Gear_Main_R_Mesh",
                                                              "Wheel_Main_R_Mesh"]))
     C.append(dict(name="COL_Gear_L_box", shape="box", nodes=["Gear_Main_L_Mesh",

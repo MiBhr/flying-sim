@@ -58,7 +58,8 @@ def export(path, collection):
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB", use_selection=True, export_yup=True,
         export_extras=True, export_apply=False, export_texcoords=True, export_normals=True,
-        export_tangents=False, export_materials="EXPORT", export_image_format="AUTO",
+        export_tangents=False, export_vertex_color="ACTIVE",
+        export_all_vertex_colors=False, export_materials="EXPORT", export_image_format="AUTO",
         export_animations=False, export_skins=False, export_morph=False, export_cameras=False,
         export_lights=False, export_draco_mesh_compression_enable=False,
     )
@@ -81,6 +82,10 @@ def set_extras(doc, table, required=True):
     for key in ("scenes", "meshes", "materials"):
         for item in doc.get(key, []):
             item.pop("extras", None)
+    for m in doc.get("materials", []):
+        # COLOR_0 holds ambient occlusion (occlusion.py): the application takes it off the light of
+        # the sky and the ground only; a plain viewer multiplies the colour by it
+        m["extras"] = {"color0": "occlusion"}
 
 
 def main():

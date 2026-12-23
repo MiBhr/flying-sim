@@ -25,6 +25,18 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/** Value at `x` of a line through points of rising x; held past its ends. */
+export function interpolate(points: readonly (readonly [number, number])[], x: number): number {
+  let [x0, y0] = points[0] ?? [0, 0];
+  for (const [x1, y1] of points) {
+    if (x < x1) {
+      return x <= x0 ? y0 : lerp(y0, y1, (x - x0) / (x1 - x0));
+    }
+    [x0, y0] = [x1, y1];
+  }
+  return y0;
+}
+
 /** Subsonic to supersonic flow, 0 to 1. */
 export function supersonicShare(mach: number): number {
   return smooth(mach, SUBSONIC, SUPERSONIC);
@@ -93,6 +105,9 @@ export function clMaxShare(mach: number, data: CompressibilityData): number {
  * M 1, ΔCD = 0.002 at drag divergence and nothing 0.08 below it.
  */
 export function waveDragArea(mach: number, data: CompressibilityData, wingAreaM2: number): number {
+  if (data.dragRise !== undefined) {
+    return interpolate(data.dragRise, mach) * wingAreaM2;
+  }
   const searsHaack = 4.5 * Math.PI * (data.maxAreaM2 / data.lengthM) ** 2;
   const full = data.waveDragEfficiency * searsHaack;
   if (mach >= SUPERSONIC) {

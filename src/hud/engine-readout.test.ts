@@ -6,6 +6,7 @@ import {
   airbrakeReadout,
   altitudeReadout,
   brakesReadout,
+  chuteReadout,
   engineReadout,
   gearReadout,
   jetThrottleText,
@@ -122,6 +123,23 @@ describe('jet readouts', () => {
     expect(airbrakeReadout(s.cockpit)).toBe('in');
     expect(airbrakeReadout({ ...s.cockpit, airbrake: 1 })).toBe('OUT — T');
     expect(airbrakeReadout(initialState(d7, 'air').cockpit)).toBeUndefined();
+  });
+});
+
+describe('chuteReadout', () => {
+  it('stowed, open, dropped or torn off; nothing without a parachute', async () => {
+    const s = initialState(await loadAirframe('mig29'), 'air');
+    const at = (brakeChute: 'stowed' | 'streamed' | 'dropped', mode: 'stowed' | 'open' | 'gone') =>
+      chuteReadout({
+        ...s,
+        cockpit: { ...s.cockpit, brakeChute },
+        subsystems: { ...s.subsystems, brake_chute: { mode, fill: 0 } },
+      });
+    expect(at('stowed', 'stowed')).toBe('stowed — P');
+    expect(at('streamed', 'open')).toBe('OPEN — P drops it');
+    expect(at('dropped', 'gone')).toBe('dropped');
+    expect(at('streamed', 'gone')).toBe('TORN OFF');
+    expect(chuteReadout(initialState(d7, 'air'))).toBeUndefined();
   });
 });
 

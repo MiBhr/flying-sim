@@ -48,7 +48,10 @@ function computedTargetRad(c: FsimControl, outputs: Readonly<Record<string, numb
       : c.kind === 'rudder'
         ? // speedbrake: each trailing edge outboard, right (negative) on the right side
           command('rudder') - command('brake_rudder') * Math.sign(c.hinge[0].x)
-        : command(c.kind);
+        : c.kind === 'elevator'
+          ? // roll: right trailing edge up, left down for a right roll
+            command('elevator') - command('tail_roll') * Math.sign(c.hinge[0].x)
+          : command(c.kind);
   return clamp(rad, c.minRad, c.maxRad);
 }
 

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import time
 
 import bmesh
 import bpy
@@ -19,9 +20,11 @@ sys.path.insert(0, HERE)
 
 import cockpit  # noqa: E402
 import geom as G  # noqa: E402
+import skin  # noqa: E402
 import textures  # noqa: E402
 from lib import measure as ms  # noqa: E402
 from lib import meshkit as mk  # noqa: E402
+from lib import occlusion, surface  # noqa: E402
 
 OUT = os.path.join(HERE, "out")
 TEX_DIR = os.path.join(OUT, "textures")
@@ -39,12 +42,12 @@ BUDGET_LIMITS = {"exterior_lod0": 150000, "cockpit_lod0": 60000, "engine_bay_lod
 
 # name: (base colour sRGB, metallic, roughness, texture, box-uv tile in metres, flags)
 MATERIALS = {
-    "Mat_Lozenge": ((1, 1, 1), 0.0, 0.8, "Tex_Lozenge", 1.0, {}),
-    "Mat_Lozenge_Under": ((1, 1, 1), 0.0, 0.8, "Tex_Lozenge_Under", 1.0, {}),
-    "Mat_Olive": ((0.33, 0.35, 0.22), 0.3, 0.6, None, None, {}),
+    "Mat_Lozenge": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
+    "Mat_Lozenge_Under": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
+    "Mat_Olive": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
     "Mat_Metal_Inner": ((0.40, 0.41, 0.36), 0.6, 0.6, None, None, {}),
     "Mat_Fabric_Inner": ((0.74, 0.68, 0.55), 0.0, 0.85, None, None, {}),
-    "Mat_Wheel_Cover": ((0.33, 0.35, 0.22), 0.0, 0.75, None, None, {}),
+    "Mat_Wheel_Cover": ((1, 1, 1), 0.0, 1.0, "Tex_Skin", None, {"skin": True}),
     "Mat_Leather": ((0.28, 0.16, 0.09), 0.0, 0.65, None, None, {}),
     "Mat_Webbing": ((0.66, 0.60, 0.46), 0.0, 0.9, None, None, {}),
     "Mat_Seat_Alu": ((0.62, 0.62, 0.60), 1.0, 0.5, None, None, {"double_sided": True}),
@@ -52,7 +55,7 @@ MATERIALS = {
                       {"alpha": "BLEND", "opacity": 0.30, "double_sided": True}),
     "Mat_Markings": ((1, 1, 1), 0.0, 0.8, "Tex_Markings", None,
                      {"alpha": "MASK", "double_sided": True}),
-    "Mat_Wood_Strut": ((0.46, 0.30, 0.18), 0.0, 0.6, None, None, {}),
+    "Mat_Wood_Strut": ((1, 1, 1), 0.0, 0.45, "Tex_Wood_Strut", 0.25, {"grain": True}),
     "Mat_Wood_Grip": ((0.40, 0.24, 0.12), 0.0, 0.5, None, None, {}),
     "Mat_Steel": ((0.55, 0.56, 0.57), 1.0, 0.4, None, None, {}),
     "Mat_Steel_Dark": ((0.10, 0.10, 0.11), 1.0, 0.45, None, None, {}),
@@ -92,12 +95,14 @@ def reset_scene():
 def write_textures():
     os.makedirs(TEX_DIR, exist_ok=True)
     arrays, uv, uv_dials = textures.build_all()
+    arrays.update(skin.build())
     images = {}
     for name in sorted(arrays):
         a = arrays[name]
         h, w = a.shape[:2]
         img = bpy.data.images.new(name, w, h, alpha=True)
-        img.colorspace_settings.name = "sRGB"
+        space = "Non-Color" if name in surface.RELIEF else "sRGB"
+        img.colorspace_settings.name = space
         img.alpha_mode = "STRAIGHT"
         img.pixels.foreach_set(np.ascontiguousarray(a, np.float32).ravel())
         path = os.path.join(TEX_DIR, name + ".png")
@@ -107,6 +112,7 @@ def write_textures():
         bpy.data.images.remove(img)
         img = bpy.data.images.load(path)
         img.name = name
+        img.colorspace_settings.name = space
         img.pack()
         images[name] = (img, w, h)
     return images, uv, uv_dials
@@ -128,6 +134,8 @@ def make_materials(images):
             m.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
             if flags.get("alpha"):
                 m.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+        if flags.get("skin") or name == "Mat_Markings":  # the markings are painted on the skin
+            surface.relief_nodes(m.node_tree, bsdf, images, surface.SKIN_UV if flags.get("alpha") else "UVMap")
         if "opacity" in flags:
             bsdf.inputs["Alpha"].default_value = flags["opacity"]
         m.use_backface_culling = not flags.get("double_sided", False)
@@ -193,6 +201,10 @@ def make_mesh_data(name, mesh, mats, wm_inv, cg, keep_normals):
                 src = {vi: uv for vi, uv in zip(mesh.f[i], fuv)}
                 for li in poly.loop_indices:
                     layer.data[li].uv = src[me.loops[li].vertex_index]
+            elif MATERIALS[mn][5].get("grain"):
+                loops = list(poly.loop_indices)
+                for li, uv in zip(loops, surface.grain_uv([world[me.loops[li].vertex_index] for li in loops], tile)):
+                    layer.data[li].uv = uv
             elif tile:
                 nrm = poly.normal
                 wn = wm_inv.inverted().to_3x3() @ nrm
@@ -574,6 +586,7 @@ def main():
             for poly in ob.data.polygons:
                 poly.use_smooth = True
             ob.data.set_sharp_from_angle(angle=math.radians(n["mesh"].smooth_angle))
+            surface.skin_uv(skin, name, ob, cgv)
         objs[name] = ob
         ex = dict(n["extras"])
         if n["hidden"]:
@@ -582,6 +595,10 @@ def main():
             ex["lod"] = 0
         node_extras[name] = ex
     bpy.context.view_layer.update()
+
+    t0 = time.time()
+    occlusion.write_all({k: objs[k] for k, v in N.items() if v["kind"] == "mesh"})
+    print(f"OCCLUSION {time.time() - t0:.0f} s")
 
     # ---- triangle counts, LODs -----------------------------------------------------------------
     tris = {"Exterior": [0, 0, 0], "Cockpit": [0, 0, 0], "Engine_Bay": [0, 0, 0]}
@@ -649,6 +666,7 @@ def main():
     bpy.context.view_layer.update()
     dme = decimated(cob, 0.25, "Cockpit_LOD1")
     cob.data = dme
+    occlusion.activate(dme)  # the merge keeps the attribute but forgets that it is the one to export
     bpy.data.meshes.remove(cme)
     objs["Cockpit_LOD1"] = cob
     node_extras["Cockpit_LOD1"] = {"lod": 1}

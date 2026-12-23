@@ -73,8 +73,14 @@ describe('field of an aircraft', () => {
     expect(fieldOf('albatros_b2')).toBe('liberec');
     expect(fieldOf('fa50')).toBe('malbork');
     expect(fieldOf('f35')).toBe('malbork');
+    expect(fieldOf('mig29')).toBe('malbork');
     for (const a of AIRCRAFT.filter(
-      (x) => x.id !== 'albatros_b2' && x.id !== 'fa50' && x.id !== 'f35',
+      (x) =>
+        x.id !== 'albatros_b2' &&
+        x.id !== 'fa50' &&
+        x.id !== 'f35' &&
+        x.id !== 'mig29' &&
+        x.id !== 'cessna172',
     )) {
       expect(fieldOf(a.id)).toBe('jelenia_gora');
     }
@@ -82,5 +88,23 @@ describe('field of an aircraft', () => {
 
   it('a page without an address flies from Jelenia Góra', () => {
     expect(FIELD.id).toBe('jelenia_gora');
+  });
+});
+
+describe('Bogatynia, the Cessna 172’s airborne start', () => {
+  const bo = FIELDS.bogatynia;
+
+  it('is where the Cessna starts, with no runway to draw, heading east-south-east', () => {
+    expect(fieldOf('cessna172')).toBe('bogatynia');
+    expect(bo.airOnly?.heightAboveGroundM).toBe(750);
+    expect(bo.headingDeg).toBeGreaterThan(95);
+    expect(bo.headingDeg).toBeLessThan(105);
+    expect(bo.location.latitudeDeg).toBeCloseTo(50.9, 2);
+    expect(bo.location.longitudeDeg).toBeCloseTo(14.95, 2);
+  });
+
+  it('the other fields keep their runways', () => {
+    expect(FIELDS.jelenia_gora.airOnly).toBeUndefined();
+    expect(FIELDS.malbork.airOnly).toBeUndefined();
   });
 });

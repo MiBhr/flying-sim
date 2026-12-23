@@ -5,6 +5,7 @@ import { type RendererComponent, type RendererProps, useModel } from '@usf/rende
 import { type ReactNode, useLayoutEffect, useMemo } from 'react';
 import type { Part } from '../../flight/damage/parts.js';
 import { setCraftShadows } from '../shadows.js';
+import { setCraftFiltering } from '../texture-filtering.js';
 import { useAircraftAnimation } from '../use-animation.js';
 import { AIRCRAFT_ID, bindNodes, MODEL_URL, parseFsim } from './model.js';
 import { pointInModel, showLod } from './view.js';
@@ -37,6 +38,7 @@ export function createFokkerD7Renderer(options: FokkerD7RendererOptions = {}): R
       const nodes = bindNodes(model.node);
       showLod(model.scene, 0);
       setCraftShadows(model.scene);
+      setCraftFiltering(model.scene);
       return {
         chase: pointInModel(model.scene, nodes.Pt_Cam_Chase, 'Pt_Cam_Chase'),
         eye: pointInModel(model.scene, nodes.Pt_Eye, 'Pt_Eye'),

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import time
 
 import bmesh
 import bpy
@@ -21,6 +22,7 @@ import cockpit  # noqa: E402
 import geom as G  # noqa: E402
 import textures  # noqa: E402
 from lib import measure as ms  # noqa: E402
+from lib import occlusion  # noqa: E402
 from lib import meshkit as mk  # noqa: E402
 
 OUT = os.path.join(HERE, "out")
@@ -39,9 +41,9 @@ BUDGET_LIMITS = {"exterior_lod0": 150000, "cockpit_lod0": 60000, "engine_bay_lod
 
 # name: (base colour sRGB, metallic, roughness, texture, box-uv tile in metres, flags)
 MATERIALS = {
-    "Mat_Paint_Top": ((1, 1, 1), 0.15, 0.55, "Tex_Paint_Top", None, {}),
-    "Mat_Paint_Bottom": ((1, 1, 1), 0.15, 0.55, "Tex_Paint_Bottom", None, {}),
-    "Mat_Paint_Side": ((1, 1, 1), 0.15, 0.55, "Tex_Paint_Side", None, {}),
+    "Mat_Paint_Top": ((1, 1, 1), 0.15, 0.55, "Tex_Paint_Top", None, {"relief": True}),
+    "Mat_Paint_Bottom": ((1, 1, 1), 0.15, 0.55, "Tex_Paint_Bottom", None, {"relief": True}),
+    "Mat_Paint_Side": ((1, 1, 1), 0.15, 0.55, "Tex_Paint_Side", None, {"relief": True}),
     "Mat_Paint_Plain": ((0.365, 0.372, 0.385), 0.15, 0.55, None, None, {"double_sided": True}),
     "Mat_Paint_Fin": ((0.335, 0.342, 0.355), 0.15, 0.55, None, None, {}),
     "Mat_Sensor_Glass": ((0.300, 0.170, 0.060), 0.75, 0.12, None, None, {"double_sided": True}),
@@ -94,10 +96,14 @@ def reset_scene():
     return scene
 
 
+RELIEF = ("_Normal", "_ORM")  # maps that go with a paint map (lib/relief.py): data, not colour
+
+
 def write_textures():
     os.makedirs(TEX_DIR, exist_ok=True)
     # F35_FAST=1 (shape work only): keep the paint maps of the last build
-    maps = [os.path.join(TEX_DIR, f"Tex_Paint_{n}.png") for n in ("Bottom", "Side", "Top")]
+    maps = [os.path.join(TEX_DIR, f"Tex_Paint_{n}{k}.png") for n in ("Bottom", "Side", "Top")
+            for k in ("", *RELIEF)]
     fast = bool(os.environ.get("F35_FAST")) and all(os.path.exists(p) for p in maps)
     images = {}
     if fast:
@@ -106,6 +112,8 @@ def write_textures():
         for path in maps:
             img = bpy.data.images.load(path)
             img.name = os.path.basename(path)[:-4]
+            if img.name.endswith(RELIEF):
+                img.colorspace_settings.name = "Non-Color"
             img.pack()
             images[img.name] = (img, *img.size)
     else:
@@ -114,7 +122,8 @@ def write_textures():
         a = arrays[name]
         h, w = a.shape[:2]
         img = bpy.data.images.new(name, w, h, alpha=True)
-        img.colorspace_settings.name = "sRGB"
+        space = "Non-Color" if name.endswith(RELIEF) else "sRGB"
+        img.colorspace_settings.name = space
         img.alpha_mode = "STRAIGHT"
         img.pixels.foreach_set(np.ascontiguousarray(a, np.float32).ravel())
         path = os.path.join(TEX_DIR, name + ".png")
@@ -124,9 +133,24 @@ def write_textures():
         bpy.data.images.remove(img)
         img = bpy.data.images.load(path)
         img.name = name
+        img.colorspace_settings.name = space
         img.pack()
         images[name] = (img, w, h)
     return images, uv, uv_dials
+
+
+def relief_nodes(tree, bsdf, normal_image, orm_image):
+    """Relief, roughness (G) and metalness (B) of a paint map, on the same UVs as its colour."""
+    new, link = tree.nodes.new, tree.links.new
+    normal, orm = new("ShaderNodeTexImage"), new("ShaderNodeTexImage")
+    normal.image, orm.image = normal_image, orm_image
+    bump = new("ShaderNodeNormalMap")
+    link(normal.outputs["Color"], bump.inputs["Color"])
+    link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    split = new("ShaderNodeSeparateColor")
+    link(orm.outputs["Color"], split.inputs["Color"])
+    link(split.outputs["Green"], bsdf.inputs["Roughness"])
+    link(split.outputs["Blue"], bsdf.inputs["Metallic"])
 
 
 def make_materials(images):
@@ -145,6 +169,8 @@ def make_materials(images):
             m.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
             if flags.get("alpha"):
                 m.node_tree.links.new(node.outputs["Alpha"], bsdf.inputs["Alpha"])
+            if flags.get("relief"):
+                relief_nodes(m.node_tree, bsdf, images[tex + "_Normal"][0], images[tex + "_ORM"][0])
         if "opacity" in flags:
             bsdf.inputs["Alpha"].default_value = flags["opacity"]
         m.use_backface_culling = not flags.get("double_sided", False)
@@ -551,6 +577,10 @@ def main():
         node_extras[name] = ex
     bpy.context.view_layer.update()
 
+    t0 = time.time()
+    occlusion.write_all({k: objs[k] for k, v in N.items() if v["kind"] == "mesh"})
+    print(f"OCCLUSION {time.time() - t0:.0f} s")
+
     # ---- triangle counts, LODs -----------------------------------------------------------------
     tris = {"Exterior": [0, 0, 0], "Cockpit": [0, 0, 0], "Engine_Bay": [0, 0, 0], "Gear_Wells": [0, 0, 0]}
     lod_nodes = {1: [], 2: []}
@@ -616,6 +646,7 @@ def main():
     cob.matrix_world = Matrix.Identity(4)
     bpy.context.view_layer.update()
     dme = decimated(cob, 0.25, "Cockpit_LOD1")
+    occlusion.activate(dme)  # the merge keeps the attribute but forgets that it is the one to export
     cob.data = dme
     bpy.data.meshes.remove(cme)
     objs["Cockpit_LOD1"] = cob

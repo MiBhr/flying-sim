@@ -33,6 +33,9 @@ npm run model:check:albatros_b2                                          # valid
 | `geom.py` | all dimensions; geometry of the wings, fuselage, tail, struts and bracing, radiator, undercarriage, engine, propeller; node, mass-budget, control and collider registries |
 | `cockpit.py` | both cockpits: structure, firewall, floor, seats, main tank, instrument panel, dual columns with wheels, dual rudder bars, engine controls, instruments |
 | `textures.py`, `lib/texgen.py` | procedural textures (fixed seeds): camouflage tile, markings atlas, dials atlas, wood |
+| `skin.py` | the skin atlas: colour, relief and roughness, drawn in metres at their place on the aircraft (see "Surface"); `python3 skin.py <dir>` writes the three images for a look (needs Pillow) |
+| `lib/skinkit.py`, `lib/surface.py` | atlas and paint layers of `skin.py`; its material nodes and UVs in Blender |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `lib/meshkit.py` | mesh primitives (pure Python) |
 | `lib/measure.py` | planform rasteriser, mass properties (the numbers in `extras.fsim`) |
 | `build.py` | Blender objects, materials, UVs, modifiers, LODs, colliders, `extras.fsim` -> `out/*.blend`, `out/build_extras.json` |
@@ -163,7 +166,7 @@ tensor elements are `-Ixy`).
 Collision file: `COL_Hull` (convex hull, 135 vertices, encloses every visual vertex within
 `hull_tolerance_m` = 0.02 m), `COL_Bounds_box`, and the primitive compound
 `COL_Fuselage_capsule`, `COL_Wing_Upper_L/R_box`, `COL_Wing_Lower_L/R_box`, `COL_StabH_box`,
-`COL_StabV_box`, `COL_Nose_sphere`, `COL_Radiator_box`, `COL_Gear_box`. Each primitive's extras
+`COL_StabV_box`, `COL_Nose_box`, `COL_Radiator_box`, `COL_Gear_box`. Each primitive's extras
 are USF `ColliderData` (`shape`, `size`, `offset`) plus `orientation_deg` and `parent`. Gear
 contact is not a collider: use `Pt_Gear_Contact_*` and their `extras.gear`.
 
@@ -281,7 +284,8 @@ The owner confirmed the card model's camouflage, **"Alb. B.II 1302/15 Ada"** (sh
 - Serial /15 vs /17: the card model prints **1302/15** and the museum states its exhibit imitates
   "1302/15 Ada"; only the profile illustration (`Albatros-B-IIa-L.30-3.jpg`) captions the machine
   1302/17. The model follows the confirmed card-model livery: **1302/15**.
-- Camouflage: a tileable irregular patch texture (`Tex_Camo`, 2.5 m tile) in the three swatches of
+- Camouflage: an irregular patch pattern (2.5 m tile, laid out by `skin.py`, mirrored between port and
+  starboard) in the three swatches of
   Ark.5 "ZAPAS KOLORU", white-balanced against the sheet's paper: brown (0.42, 0.33, 0.24), dark
   brown/maroon (0.40, 0.26, 0.24), olive (0.35, 0.37, 0.30). Undersides light blue (0.62, 0.74,
   0.77), the fourth swatch. The patch pattern itself is generated, not traced from the sheets.
@@ -298,6 +302,29 @@ The owner confirmed the card model's camouflage, **"Alb. B.II 1302/15 Ada"** (sh
   beside it on the port side (both simplified: the sheets show them only a few millimetres tall).
 - Port side only: the blue panel with the stylised eye (Ark.2 10aL), and the black lettering
   "Alb. B.II 1302/15" on the rear fuselage.
+
+## Surface
+
+Camouflage, light blue undersides and grey metal (`Mat_Camo`, `Mat_Under_Blue`, `Mat_Metal_Grey`) share one atlas (`skin.py`): `Tex_Skin`
+(colour, 2048 px), `Tex_Skin_Normal` (relief, 2048 px) and `Tex_Skin_ORM` (G roughness, B metalness, R unused;
+1024 px). Scale: 210 px/m on the wings' upper sides, 240 on fuselage and nose sides, 180 on undersides and tail. Port and starboard use the same part of the atlas. The markings keep their own colour
+texture and take relief and roughness from the atlas through a second UV set (`TEXCOORD_1`).
+
+| what | value | source |
+|---|---|---|
+| wing ribs | 15 a side at 0.397 m (upper), 12 at 0.418 m (lower) | booklet Ark.1, Ark.4 |
+| short ribs between them | to 1.16 m (upper), 0.30 m (lower) behind the leading edge | booklet Ark.1, Ark.4 |
+| ribs of tailplane, elevators, fin and rudder | 3, 3, 2 and 3 | booklet Ark.5 |
+| joints of the fuselage plywood | s 1.55, 2.98, 3.49, 4.75 m | booklet Ark.2 (sheets 10a-10c) |
+| nails along those joints | | pitch assumed |
+| sag of the fabric between ribs | 6 mm on 0.37 m | assumed |
+| rib tapes, stitches | 40 mm wide, pitch 75 mm | assumed |
+| fading, dirt and oil | from the engine aft | assumed |
+| wood grain of the struts | `Tex_Wood_Strut` | assumed |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest, in `COLOR_0`
+(`extras.color0 = "occlusion"` on every material: the application takes it off the light of the sky and the
+ground only, a plain viewer multiplies the colour by it). The propeller, glass and the markings shade nothing.
 
 ## Plan coverage
 
@@ -316,7 +343,7 @@ The owner confirmed the card model's camouflage, **"Alb. B.II 1302/15 Ada"** (sh
 | 8 fuel hand pump | booklet 8 | `Ctl_Fuel_Pump`, `Fuel_Pump_Body` | modelled |
 | 9 seats 9a-9d (plywood buckets, cushions) | Ark.2 | `Seat_Front`, `Seat_Rear`, `Seat_Front_Cushion_Legs`, `Seat_Rear_Cushion_Legs` | modelled |
 | 10a-10c fuselage skins, panel lines, markings | Ark.2 | `Fuselage`, `Fuselage_Markings_Port`, `Fuselage_Markings_Starboard` | modelled |
-| 10a-10c printed panel lines and rivets | Ark.2 | `Fuselage` | omitted(texture detail below the camouflage tile's resolution) |
+| 10a-10c printed panel lines and rivets | Ark.2 | `Fuselage` | texture-only (`skin.py`: joints and their nails) |
 | 10c / 10f / 10g cockpit coamings | Ark.2, museum photo | `Cockpit_Coamings` | modelled |
 | 10d / 10e nose panels, front plate, louvres | side view, Ark.2 | `Nose_Plate`, `Nose_Louvres_L`, `Nose_Louvres_R` | modelled |
 | 11 engine: crankcase, six cylinders 11b-11g, valve gear | exploded view, Ark.5 | `Engine_Crankcase`, `Engine_Cylinders`, `Engine_Bearers` | modelled |
@@ -353,11 +380,11 @@ The owner confirmed the card model's camouflage, **"Alb. B.II 1302/15 Ada"** (sh
 | exterior LOD0 triangles | 150 000 | 47 799 (LOD1 19 110, LOD2 8 058) |
 | cockpit LOD0 triangles | 60 000 | 9 450 (`Cockpit_LOD1` 1 285) |
 | engine bay LOD0 triangles | 60 000 | 3 672 (LOD1 1 298, LOD2 386) |
-| textures (decoded, with mipmaps) | 128 MB | 27.3 MB |
-| visual file | 150 MB | 4.0 MB; colliders file 0.06 MB |
+| textures (decoded, with mipmaps) | 128 MB | 70.3 MB |
+| visual file | 150 MB | 9.3 MB; colliders file 0.06 MB |
 
-Textures: `Tex_Camo` 1024^2, `Tex_Markings` 2048 x 1024, `Tex_Dials` 2048 x 1024,
-`Tex_Wood_Prop` 256^2, `Tex_Wood_Ply` 256^2, all generated with fixed seeds.
+Textures: `Tex_Skin` and `Tex_Skin_Normal` 2048^2, `Tex_Skin_ORM` 1024^2, `Tex_Markings` 2048 x 1024, `Tex_Dials` 2048 x 1024,
+`Tex_Wood_Prop` 256^2, `Tex_Wood_Strut`, `Tex_Wood_Ply` 256^2, all generated with fixed seeds.
 
 ## Deviations
 
@@ -377,7 +404,8 @@ Textures: `Tex_Camo` 1024^2, `Tex_Markings` 2048 x 1024, `Tex_Dials` 2048 x 1024
   renders' position would make the 3-point height 3.43 m.
 - Instruments, the magneto switch, the fuel cock and the starting-magneto crank follow period
   practice; the printed dial faces are too small to read (marked verify).
-- Fuselage panel lines and rivets of sheets 10a-10c are not textured.
+- Of the panel lines and rivets of sheets 10a-10c, the joints between the plywood sheets and their nails
+  are drawn; the smaller covers are not.
 
 ## Open questions
 

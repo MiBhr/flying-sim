@@ -19,7 +19,7 @@ import { isa } from './atmosphere.js';
 import { applyFilters, type CommandFilter, readCommands } from './commands.js';
 import { breaksThisStep } from './damage/break.js';
 import { damagedAirframe } from './damage/damaged-airframe.js';
-import { motionOf, partStrengths, rootLoads } from './damage/strength.js';
+import { motionOf, partStrengths, rootLoads, strengthShare } from './damage/strength.js';
 import type { GroundFn } from './ground.js';
 import { angularAccelerationWorld } from './inertia.js';
 import { bodyToWorld, vec3Cross, vec3Length, vec3Sub } from './math.js';
@@ -48,11 +48,16 @@ export interface StartSpec {
 export const AIR_START_HEIGHT_M = 1000;
 
 /**
- * Level flight 1000 m above the ground, trimmed with the stick centred, engines running; trimmed in
+ * Level flight 1000 m (or `heightAboveGroundM`) above the ground, trimmed with the stick centred, engines running; trimmed in
  * the air of its height above sea level (world y + `datumAltitudeM`, the sea-level height of y = 0).
  */
-export function airStart(airframe: Airframe, ground: GroundFn, datumAltitudeM = 0): StartSpec {
-  const altitudeM = ground(0, 0).heightM + AIR_START_HEIGHT_M;
+export function airStart(
+  airframe: Airframe,
+  ground: GroundFn,
+  datumAltitudeM = 0,
+  heightAboveGroundM = AIR_START_HEIGHT_M,
+): StartSpec {
+  const altitudeM = ground(0, 0).heightM + heightAboveGroundM;
   const gearDown = !airframe.fsim.gear.retractable;
   const trim = solveLevelFlight(airframe, {
     altitudeM: altitudeM + datumAltitudeM,
@@ -211,7 +216,7 @@ export function createFlightSystem(o: {
       : ULTIMATE_FACTOR * n * base.massKg * G0;
   const obstacles = o.obstacles ?? NO_OBSTACLES;
   let contacts: readonly Contact[] = [];
-  let breaks: readonly BreakEvent[] = [];
+  let breaks: BreakEvent[] = [];
   let fuselage: FuselageLoad | undefined;
   let lastLoads: { airframe: Airframe; loads: Loads } | undefined;
   return {
@@ -263,7 +268,34 @@ export function createFlightSystem(o: {
       const next = advance(airframe, state, commands, k, before, air, dt);
       let loads = computeLoads(airframe, k, next, air, ground, step, obstacles);
 
+      /** Takes the parts off the aircraft, as debris at their place and speed. */
+      const breakOff = (ids: readonly string[]): void => {
+        for (const id of ids) {
+          const part = airframe.parts?.parts.find((p) => p.id === id);
+          if (part === undefined) {
+            continue;
+          }
+          const arm = bodyToWorld(k.rotation, part.cg);
+          breaks.push({
+            id,
+            poseWorld: { position: vec3Add(k.position, arm), rotation: k.rotation },
+            velocity: vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm)),
+            angularVelocity: k.angularVelocity,
+          });
+        }
+        broken = new Set([...broken, ...ids]);
+        const after = damagedAirframe(base, broken);
+        // the centre of mass moves to what is left: the body follows it, with its velocity
+        const shift = bodyToWorld(k.rotation, vec3Sub(after.cgShiftBody, damaged.cgShiftBody));
+        t.position = vec3Add(t.position, shift);
+        body.linearVelocity = vec3Add(body.linearVelocity, vec3Cross(k.angularVelocity, shift));
+        damaged = after;
+        airframe = after.airframe;
+        k = { ...k, position: t.position, velocity: body.linearVelocity };
+      };
+
       // damage model spec §3–§4: the load at each part's attachment against its strength
+      let failsNext: readonly string[] = [];
       let loadShare: DamageState['loadShare'] = [];
       fuselage = undefined;
       const model = airframe.parts;
@@ -280,45 +312,33 @@ export function createFlightSystem(o: {
             const share =
               r === undefined || st === undefined || broken.has(p.id) || p.kind === 'root'
                 ? 0
-                : Math.max(vec3Length(r.forceN) / st.forceN, vec3Length(r.momentNm) / st.momentNm);
+                : strengthShare(r, st);
             return { id: p.id, share };
           })
           .filter((e) => e.share > 0)
           .sort((a, b) => b.share - a.share)
           .slice(0, LOAD_SHARE_COUNT);
-        const rootLoad = loads.partLoads[model.parts.findIndex((p) => p.kind === 'root')];
-        fuselage = {
-          loadN: rootLoad === undefined ? 0 : vec3Length(rootLoad.forceBodyN),
-          ultimateN: fuselageUltimateN,
+        const rootIndex = model.parts.findIndex((p) => p.kind === 'root');
+        const rootLoadN = (l: Loads): number => {
+          const rootLoad = l.partLoads?.[rootIndex];
+          return rootLoad === undefined ? 0 : vec3Length(rootLoad.forceBodyN);
         };
+        let fuselageN = rootLoadN(loads);
         const newly = breaksThisStep(model, strengths, roots, broken);
         if (newly.length > 0) {
-          breaks = newly.flatMap((id) => {
-            const part = model.parts.find((p) => p.id === id);
-            if (part === undefined) {
-              return [];
-            }
-            const arm = bodyToWorld(k.rotation, part.cg);
-            return [
-              {
-                id,
-                poseWorld: { position: vec3Add(k.position, arm), rotation: k.rotation },
-                velocity: vec3Add(k.velocity, vec3Cross(k.angularVelocity, arm)),
-                angularVelocity: k.angularVelocity,
-              },
-            ];
-          });
-          broken = new Set([...broken, ...newly]);
-          const after = damagedAirframe(base, broken);
-          // the centre of mass moves to what is left: the body follows it, with its velocity
-          const shift = bodyToWorld(k.rotation, vec3Sub(after.cgShiftBody, damaged.cgShiftBody));
-          t.position = vec3Add(t.position, shift);
-          body.linearVelocity = vec3Add(body.linearVelocity, vec3Cross(k.angularVelocity, shift));
-          damaged = after;
-          airframe = after.airframe;
-          k = { ...k, position: t.position, velocity: body.linearVelocity };
+          breakOff(newly);
           loads = computeLoads(airframe, k, next, air, ground, step, obstacles);
+          // what the lost part no longer takes, the fuselage may: the crash check sees that too
+          fuselageN = Math.max(fuselageN, rootLoadN(loads));
+          // and the part that takes over a contact fails under it, once it has: solved again
+          // without it, the aircraft would go on through the obstacle
+          if (airframe.parts !== undefined && loads.partLoads !== undefined) {
+            const motion = motionOf(airframe, k, loads, currentMassKg(airframe, next));
+            const taken = rootLoads(airframe.parts, loads.partLoads, motion);
+            failsNext = breaksThisStep(airframe.parts, strengths, taken, broken);
+          }
         }
+        fuselage = { loadN: fuselageN, ultimateN: fuselageUltimateN };
       }
 
       lastLoads = { airframe, loads };
@@ -334,6 +354,9 @@ export function createFlightSystem(o: {
         dt,
       );
       body.mass = currentMassKg(airframe, next);
+      if (failsNext.length > 0) {
+        breakOff(failsNext);
+      }
 
       // a still wreck sleeps (spec damage §5)
       const still =

@@ -6,7 +6,8 @@
 import type { Vec3 } from '@usf/core';
 import { isTurbofan, type TurbofanData } from '../aircraft-data.js';
 import type { Airframe } from '../airframe.js';
-import type { Air } from '../atmosphere.js';
+import { type Air, isa } from '../atmosphere.js';
+import { interpolate } from '../elements/compressibility.js';
 import { vec3Dot, vec3Scale } from '../math.js';
 import type { Subsystem, SubsystemContext } from './subsystem.js';
 
@@ -69,6 +70,24 @@ function lapse(air: Air, mach: number, throttleRatio: number, slope: number): nu
   return delta0 * intakeRecovery(mach) * Math.max(0, 1 - slope * hot);
 }
 
+/** Thrust of the installed engine at full lever, N, from its charts (`installed`). */
+export function installedThrust(
+  rows: NonNullable<TurbofanData['installed']>,
+  setting: 'dry' | 'max',
+  air: Air,
+  mach: number,
+): number {
+  // over the air pressure: the charts' curves for different heights then nearly fall together
+  const points = rows.map(
+    (r) =>
+      [
+        -isa(r.altitudeM).pressurePa,
+        interpolate(r[setting], mach) / isa(r.altitudeM).pressurePa,
+      ] as const,
+  );
+  return air.pressurePa * interpolate(points, -air.pressurePa);
+}
+
 /** Lever → spool speed and afterburner asked for. */
 export function leverTargets(
   d: TurbofanData,
@@ -105,8 +124,12 @@ export function createTurbofan(airframe: Airframe, index: number): Subsystem<Tur
       const q = 0.5 * ctx.air.densityKgM3 * v * v;
       return { thrustN: -WINDMILL_CD * d.captureAreaM2 * q, fuelFlowKgS: 0 };
     }
-    const dry = power * d.dryThrustN * lapse(ctx.air, mach, d.throttleRatio, DRY_LAPSE);
-    const max = power * d.maxThrustN * lapse(ctx.air, mach, d.throttleRatio, MAX_LAPSE);
+    const full = (setting: 'dry' | 'max', staticN: number, slope: number) =>
+      d.installed === undefined
+        ? staticN * lapse(ctx.air, mach, d.throttleRatio, slope)
+        : installedThrust(d.installed, setting, ctx.air, mach);
+    const dry = power * full('dry', d.dryThrustN, DRY_LAPSE);
+    const max = power * full('max', d.maxThrustN, MAX_LAPSE);
     const x = clamp((s.speed - d.idleSpeed) / (1 - d.idleSpeed), 0, 1) ** THRUST_EXPONENT;
     // below idle (a start) the thrust grows with the speed
     const idle = (d.idleThrust - IDLE_RAM_DRAG * mach) * Math.min(1, s.speed / d.idleSpeed);

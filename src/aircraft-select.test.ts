@@ -17,6 +17,8 @@ describe('aircraft selection', () => {
       'pzl_los',
       'fa50',
       'f35',
+      'mig29',
+      'cessna172',
     ]);
   });
 

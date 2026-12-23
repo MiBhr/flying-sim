@@ -6,7 +6,10 @@
 //   control    full aileron, elevator or rudder at the manoeuvring speed V_A = V_stall·√n_limit;
 //   inertia    the subtree's weight × n_limit along each body axis;
 //   landing    the gear legs at their limit load (ultimate / 1.5), together and one at a time,
-//              vertical and with a quarter of it as drag or side load;
+//              vertical and with a quarter of it as drag or side load, level and in the attitude
+//              the aircraft stands in (a taildragger's three-point landing), on top of the air loads of
+//              level flight sinking at the gear's design speed; what holds the gear is a fitting
+//              factor stronger than the leg;
 //   propeller  a blade's bending at full static thrust and torque (assumed: momentum theory).
 
 import { type Vec3, vec3Add } from '@usf/core';
@@ -27,7 +30,7 @@ import {
 import { computeLoads, type Kinematics, type Loads, type PartLoad } from '../model.js';
 import type { AircraftStateData } from '../state.js';
 import { solveLevelFlight, stateFromTrim } from '../trim.js';
-import type { PartModel } from './parts.js';
+import type { PartKind, PartModel } from './parts.js';
 
 const G0 = 9.80665;
 const ULTIMATE_FACTOR = 1.5;
@@ -36,6 +39,11 @@ const SEA_LEVEL_DENSITY = 1.225;
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
 /** Drag and side ground loads as a share of the vertical landing load (assumed). */
 const GROUND_LOAD_SHARE = 0.25;
+/**
+ * Margin of the structure behind the gear over the leg itself, so that the leg fails first: the
+ * fitting factor of CS 23.625 (assumed for the aircraft older than that rule).
+ */
+const FITTING_FACTOR = 1.15;
 
 /** The aircraft's motion in a step, body frame: specific force (a − g), angular acceleration and rate. */
 export interface PartMotion {
@@ -50,10 +58,58 @@ export interface RootLoad {
   readonly momentNm: Vec3;
 }
 
-/** Ultimate load magnitudes at the attachment; the fuselage (root): infinite. */
+/**
+ * Ultimate loads at the attachment along and about each body axis, either way; the fuselage (root):
+ * infinite. A mount sized by a hard landing holds more upward than against a blow from ahead.
+ */
 export interface Strength {
-  readonly forceN: number;
-  readonly momentNm: number;
+  readonly forceN: Vec3;
+  readonly momentNm: Vec3;
+  /** The same in every direction, checked on the load's magnitude (`hasDirection`). */
+  readonly isotropic?: boolean;
+}
+
+/** A root load as a share of the ultimate load: of the worst axis; past 1 the part breaks. */
+export function strengthShare(r: RootLoad, s: Strength): number {
+  if (s.isotropic === true) {
+    return Math.max(vec3Length(r.forceN) / s.forceN.x, vec3Length(r.momentNm) / s.momentNm.x);
+  }
+  return Math.max(
+    Math.abs(r.forceN.x) / s.forceN.x,
+    Math.abs(r.forceN.y) / s.forceN.y,
+    Math.abs(r.forceN.z) / s.forceN.z,
+    Math.abs(r.momentNm.x) / s.momentNm.x,
+    Math.abs(r.momentNm.y) / s.momentNm.y,
+    Math.abs(r.momentNm.z) / s.momentNm.z,
+  );
+}
+
+/**
+ * Engine mounts, nacelles and gear mounts are as strong as their design loads along each axis. A
+ * wing or tail surface is not weaker fore and aft for the small loads it is designed for there:
+ * its spars stand further apart than they are deep, and the pins of its fittings hold either way.
+ * A propeller turns, and a leg is checked on its force alone.
+ */
+const hasDirection = (kind: PartKind): boolean => kind === 'nose' || kind === 'gear';
+
+const same = (v: number): Vec3 => ({ x: v, y: v, z: v });
+
+/**
+ * The largest load along each axis; along the main one the largest load as a whole, since a fitting
+ * is sized for its drag and side share too. Without that share the mount behind a leg, which is
+ * checked on its whole load, would lose its margin over the leg.
+ */
+function envelope(loads: readonly Vec3[]): Vec3 {
+  const x = Math.max(0, ...loads.map((l) => Math.abs(l.x)));
+  const y = Math.max(0, ...loads.map((l) => Math.abs(l.y)));
+  const z = Math.max(0, ...loads.map((l) => Math.abs(l.z)));
+  const main = Math.max(x, y, z);
+  const whole = Math.max(0, ...loads.map(vec3Length));
+  return {
+    x: x === main ? whole : x,
+    y: y === main ? whole : y,
+    z: z === main ? whole : z,
+  };
 }
 
 export interface DesignCondition {
@@ -180,6 +236,28 @@ function loadsAt(airframe: Airframe, k: Kinematics, s: AircraftStateData) {
   return { loads, motion: motionOf(airframe, k, loads) };
 }
 
+/** The loads at the angle of attack that gives the load factor `n` at the speed of `k`. */
+function pullTo(airframe: Airframe, k: Kinematics, s: AircraftStateData, n: number) {
+  const speed = vec3Length(k.velocity);
+  const at = (sinkShare: number) =>
+    loadsAt(
+      airframe,
+      { ...k, velocity: { ...k.velocity, y: k.velocity.y - sinkShare * speed } },
+      s,
+    );
+  let lo = 0;
+  let hi = 0.4;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid).motion.specificForceBody.y / G0 < n) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return at(hi);
+}
+
 function withDeflection(
   airframe: Airframe,
   s: AircraftStateData,
@@ -215,6 +293,8 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
   }
   const none = model.parts.map(() => ({ forceBodyN: ZERO, torqueBodyNm: ZERO }));
   const out: DesignCondition[] = [];
+  /** The root loads of the instant before touchdown: cruise, sinking at the gear's design speed. */
+  let sinkingRoots: readonly RootLoad[] | undefined;
 
   // manoeuvre and control, from level trim
   const gearDown = !airframe.fsim.gear.retractable;
@@ -227,10 +307,27 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
   if (trim.converged) {
     const { kinematics, state } = stateFromTrim(airframe, trim, DESIGN_ALTITUDE_M);
     const level = loadsAt(airframe, kinematics, state);
+    // ailerons rigged up relieve the wing by the same load at any load factor, which scaling would
+    // multiply too: there the pull to n itself is taken, at the same speed
+    const pull =
+      (airframe.data.flyByWire?.aileronNeutralDeg ?? 0) === 0
+        ? undefined
+        : pullTo(airframe, kinematics, state, n);
     out.push({
       name: 'manoeuvre',
-      roots: scaleRoots(rootLoads(model, level.loads.partLoads ?? none, level.motion), n),
+      roots:
+        pull === undefined
+          ? scaleRoots(rootLoads(model, level.loads.partLoads ?? none, level.motion), n)
+          : rootLoads(model, pull.loads.partLoads ?? none, pull.motion),
     });
+    const sinkMs = airframe.legs.find((l) => l.isMain)?.designSinkMs ?? 0;
+    const { velocity } = kinematics;
+    const sinking = loadsAt(
+      airframe,
+      { ...kinematics, velocity: { ...velocity, y: velocity.y - sinkMs } },
+      state,
+    );
+    sinkingRoots = rootLoads(model, sinking.loads.partLoads ?? none, sinking.motion);
     const va = stallSpeedEstimate(airframe) * Math.sqrt(n);
     const speed = vec3Length(kinematics.velocity);
     const fast: Kinematics = {
@@ -263,9 +360,11 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
     });
   }
 
-  // landing: the legs at their limit load, along body up, together (mains) and one at a time
+  // landing: the legs at their limit load, together (mains, or all) and one at a time
   const invI = mat3Inverse(airframe.inertiaBody);
-  const landing = (legs: readonly number[], drag = 0, side = 0): RootLoad[] => {
+  const landing = (legs: readonly number[], drag = 0, side = 0, pitchRad = 0): RootLoad[] => {
+    const cos = Math.cos(pitchRad);
+    const sin = Math.sin(pitchRad);
     const ext = model.parts.map(() => ({ forceBodyN: ZERO, torqueBodyNm: ZERO }));
     let total = ZERO;
     let torque = ZERO;
@@ -276,17 +375,34 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
         continue;
       }
       const vertical = leg.ultimateLoadN / ULTIMATE_FACTOR;
-      // drag aft (+z) and side load across, as shares of the vertical load
-      const f = { x: side * vertical, y: vertical, z: drag * vertical };
+      // drag aft (+z) and side load across, as shares of the vertical load; with the nose up, the
+      // vertical leans forward in the body and the drag down
+      const f = {
+        x: side * vertical,
+        y: (cos + drag * sin) * vertical,
+        z: (drag * cos - sin) * vertical,
+      };
       const t = vec3Cross(leg.contact, f);
       ext[pi] = { forceBodyN: f, torqueBodyNm: t };
       total = vec3Add(total, f);
       torque = vec3Add(torque, t);
     }
-    return rootLoads(model, ext, {
+    const ground = rootLoads(model, ext, {
       specificForceBody: vec3Scale(total, 1 / airframe.massKg),
       alphaBody: mat3MulVec3(invI, torque),
       omegaBody: ZERO,
+    });
+    // the wings still lift at touchdown, more so for the sink: the ground's loads come on top
+    return ground.map((g, i) => {
+      const kind = model.parts[i]?.kind;
+      if (kind === 'gear' || kind === 'leg') {
+        return g;
+      }
+      const air = sinkingRoots?.[i] ?? { forceN: ZERO, momentNm: ZERO };
+      return {
+        forceN: vec3Scale(vec3Add(g.forceN, air.forceN), FITTING_FACTOR),
+        momentNm: vec3Scale(vec3Add(g.momentNm, air.momentNm), FITTING_FACTOR),
+      };
     });
   };
   const mains = airframe.legs.filter((l) => l.isMain).map((l) => l.index);
@@ -298,15 +414,26 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
     ['_side_r', 0, GROUND_LOAD_SHARE],
     ['_side_l', 0, -GROUND_LOAD_SHARE],
   ];
-  for (const [suffix, drag, side] of inclined) {
-    if (mains.length > 0) {
-      out.push({ name: `landing_mains${suffix}`, roots: landing(mains, drag, side) });
-    }
-    for (const leg of airframe.legs) {
-      out.push({
-        name: `landing_leg_${leg.index}${suffix}`,
-        roots: landing([leg.index], drag, side),
-      });
+  const all = airframe.legs.map((l) => l.index);
+  for (const [attitude, pitch, together] of [
+    ['', 0, 'mains'],
+    ['_standing', airframe.groundPitchRad, 'mains'],
+    ['', airframe.groundPitchRad, 'three_point'],
+  ] as const) {
+    const legs = together === 'mains' ? mains : all;
+    for (const [suffix, drag, side] of inclined) {
+      if (legs.length > 0) {
+        out.push({
+          name: `landing_${together}${attitude}${suffix}`,
+          roots: landing(legs, drag, side, pitch),
+        });
+      }
+      for (const leg of together === 'mains' ? all : []) {
+        out.push({
+          name: `landing_leg_${leg}${attitude}${suffix}`,
+          roots: landing([leg], drag, side, pitch),
+        });
+      }
     }
   }
 
@@ -337,7 +464,7 @@ export function designConditions(airframe: Airframe): readonly DesignCondition[]
 
 const strengthCache = new WeakMap<Airframe, readonly Strength[]>();
 
-/** Ultimate loads of every part: 1.5 × the largest design condition (spec §2); root: infinite. */
+/** Ultimate loads of every part: 1.5 × the largest design load on each axis (spec §2). */
 export function partStrengths(airframe: Airframe): readonly Strength[] {
   const cached = strengthCache.get(airframe);
   if (cached !== undefined) {
@@ -350,20 +477,26 @@ export function partStrengths(airframe: Airframe): readonly Strength[] {
   const conditions = designConditions(airframe);
   const out = model.parts.map((p, i): Strength => {
     if (p.kind === 'root') {
-      return { forceN: Number.POSITIVE_INFINITY, momentNm: Number.POSITIVE_INFINITY };
+      return { forceN: same(Number.POSITIVE_INFINITY), momentNm: same(Number.POSITIVE_INFINITY) };
     }
-    // a leg is checked on its force alone, as the gear was before (spec §6.9: its ultimate load)
-    const legMoment = p.kind === 'leg' ? Number.POSITIVE_INFINITY : undefined;
-    let f = 0;
-    let m = 0;
-    for (const c of conditions) {
-      const r = c.roots[i];
-      if (r !== undefined) {
-        f = Math.max(f, vec3Length(r.forceN));
-        m = Math.max(m, vec3Length(r.momentNm));
-      }
+    const roots = conditions.flatMap((c) => c.roots[i] ?? []);
+    const forces = roots.map((r) => r.forceN);
+    const moments = roots.map((r) => r.momentNm);
+    if (!hasDirection(p.kind)) {
+      const largest = (loads: readonly Vec3[]) => Math.max(0, ...loads.map(vec3Length));
+      return {
+        forceN: same(ULTIMATE_FACTOR * largest(forces)),
+        // a leg is checked on its force alone, as the gear was before (spec §6.9: its ultimate load)
+        momentNm: same(
+          p.kind === 'leg' ? Number.POSITIVE_INFINITY : ULTIMATE_FACTOR * largest(moments),
+        ),
+        isotropic: true,
+      };
     }
-    return { forceN: ULTIMATE_FACTOR * f, momentNm: legMoment ?? ULTIMATE_FACTOR * m };
+    return {
+      forceN: vec3Scale(envelope(forces), ULTIMATE_FACTOR),
+      momentNm: vec3Scale(envelope(moments), ULTIMATE_FACTOR),
+    };
   });
   strengthCache.set(airframe, out);
   return out;

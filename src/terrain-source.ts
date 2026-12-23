@@ -32,7 +32,7 @@ interface Region {
   readonly bounds: GeoBounds;
 }
 
-/** Jelenia Góra and Liberec: 14–17° E, 50–52° N. */
+/** Jelenia Góra, Liberec and Bogatynia: 14–17° E, 50–52° N. */
 const SUDETES: Region = {
   url: 'terrain/jelenia-gora/',
   // relief of about 250…380 m above sea level within 15 km of the field, no sea (ground near the
@@ -44,6 +44,9 @@ const SUDETES: Region = {
 const REGIONS: Readonly<Record<FieldId, Region>> = {
   jelenia_gora: SUDETES,
   liberec: SUDETES,
+  // 50.90 N 14.95 E lies inside the Sudetes tileset (heights, classes and the OSM map; the
+  // orthophoto only covers the Jelenia Góra field)
+  bogatynia: SUDETES,
   // 18–21° E, 53–55° N
   malbork: {
     url: 'terrain/malbork/',

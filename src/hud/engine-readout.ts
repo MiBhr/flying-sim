@@ -5,6 +5,7 @@ import type { Airframe } from '../flight/airframe.js';
 import type { CockpitControls } from '../flight/cockpit.js';
 import { damagedAirframe } from '../flight/damage/damaged-airframe.js';
 import type { AircraftStateData, FlightOutputs } from '../flight/state.js';
+import type { BrakeChuteState } from '../flight/subsystems/brake-chute.js';
 import { GEAR_DOWN, type GearState } from '../flight/subsystems/gear.js';
 import type { PistonEngineState } from '../flight/subsystems/piston-engine.js';
 import type { TurbofanState } from '../flight/subsystems/turbofan.js';
@@ -84,6 +85,21 @@ export function machReadout(airframe: Airframe, outputs: FlightOutputs): string 
 /** The airbrakes: out (with the key that shuts them) or in; undefined without them. */
 export function airbrakeReadout(cockpit: CockpitControls): string | undefined {
   return cockpit.airbrake === undefined ? undefined : cockpit.airbrake > 0 ? 'OUT — T' : 'in';
+}
+
+/** The brake parachute; undefined without one. */
+export function chuteReadout(state: AircraftStateData): string | undefined {
+  const chute = state.subsystems.brake_chute as BrakeChuteState | undefined;
+  if (state.cockpit.brakeChute === undefined || chute === undefined) {
+    return undefined;
+  }
+  return chute.mode === 'stowed'
+    ? 'stowed — P'
+    : chute.mode === 'open'
+      ? 'OPEN — P drops it'
+      : state.cockpit.brakeChute === 'dropped'
+        ? 'dropped'
+        : 'TORN OFF';
 }
 
 /** Indicated airspeed, km/h. */

@@ -30,6 +30,9 @@ npm run model:check                                                         # va
 | `geom.py` | all dimensions and the geometry of the exterior, engine, undercarriage, armament; node, mass-budget, control and collider registries |
 | `cockpit.py` | cockpit structure, seat, controls, instruments |
 | `textures.py`, `lib/texgen.py` | procedural textures (fixed seeds), atlas rectangles |
+| `skin.py` | the skin atlas: colour, relief and roughness, drawn in metres at their place on the aircraft (see "Surface"); `python3 skin.py <dir>` writes the three images for a look (needs Pillow) |
+| `lib/skinkit.py`, `lib/surface.py` | atlas and paint layers of `skin.py`; its material nodes and UVs in Blender |
+| `lib/occlusion.py` | ambient occlusion of every vertex |
 | `lib/meshkit.py` | mesh primitives (pure Python) |
 | `lib/measure.py` | planform rasteriser, mass properties (the numbers in `extras.fsim`) |
 | `build.py` | Blender objects, materials, UVs, modifiers, LODs, colliders, `extras.fsim` -> `out/*.blend`, `out/build_extras.json` |
@@ -258,6 +261,27 @@ profiles used for this comparison (shape of the windscreen and of the cockpit cu
   says "light wing top surface"; the photo of the original and the models show a dark upper
   surface, which is what was modelled.
 
+## Surface
+
+Lozenge fabric, wing and painted metal (`Mat_Lozenge`, `Mat_Wing_Top`, `Mat_Wing_Under`, `Mat_Panel_Green`,
+rudder white and red) share one atlas (`skin.py`): `Tex_Skin`
+(colour, 2048 px), `Tex_Skin_Normal` (relief, 2048 px) and `Tex_Skin_ORM` (G roughness, B metalness, R unused;
+1024 px). Scale: 310 px/m on the wing and tail, 370 on the fuselage sides. Port and starboard use the same part of the atlas. The markings keep their own colour
+texture and take relief and roughness from the atlas through a second UV set (`TEXCOORD_1`).
+
+| what | value | source |
+|---|---|---|
+| joints of the wing's plywood skin | span 1.02 and 2.47 m | plan top view, 96 px/m |
+| tailplane / elevator ribs | 3 / 4 a side | plan top view |
+| uprights of the fuselage girder | s 2.75 .. 4.95 m | assumed |
+| sag of the fabric between ribs and uprights | 6 mm on 0.37 m | assumed |
+| rib tapes, stitches, nails along the plywood joints | 40 mm wide, pitch 75 mm | assumed |
+| fading, dirt, castor oil and soot | from the rotary engine aft, below more than above | assumed |
+
+Ambient occlusion: 64 rays a vertex, reach 1.5 m, with the controls at rest, in `COLOR_0`
+(`extras.color0 = "occlusion"` on every material: the application takes it off the light of the sky and the
+ground only, a plain viewer multiplies the colour by it). The propeller, glass and the markings shade nothing.
+
 ## Plan coverage
 
 | item | source | node | status |
@@ -270,7 +294,7 @@ profiles used for this comparison (shape of the windscreen and of the cockpit cu
 | Aileron horns and cables | plan top/front view | `Aileron_L_Horn`, `Aileron_R_Horn`, `Aileron_Cables_L`, `Aileron_Cables_R` | modelled |
 | Wing chequerboards | plan top view | `Wing_L_Markings`, `Wing_R_Markings`, `Aileron_L_Markings`, `Aileron_R_Markings` | modelled |
 | Tailplane with rib lines | plan top view | `Stab_H_L`, `Stab_H_R` | modelled |
-| Tailplane and elevator rib lines (fabric) | plan top view | | omitted(surface relief is left for a normal-map pass; see limits of this version) |
+| Tailplane and elevator rib lines (fabric) | plan top view | `Stab_H_L`, `Stab_H_R`, `Elevator_L`, `Elevator_R` | texture-only |
 | Elevator halves with balance horns, narrow rudder cut-out | plan top view, Arma Hobby 4-view | `Elevator_L`, `Elevator_R` | modelled |
 | Fin | plan side/top view | `Stab_V` | modelled |
 | Rudder | plan side view, photo | `Rudder` | modelled |
@@ -327,13 +351,13 @@ profiles used for this comparison (shape of the windscreen and of the cockpit cu
 | Exterior triangles | 30 921 | 11 578 | 4 043 | 150 000 |
 | Engine bay triangles | 20 968 | 7 352 | 2 116 | 60 000 |
 | Cockpit triangles | 6 250 | 760 (`Cockpit_LOD1`) | - | 60 000 |
-| Textures, decoded with mips | 28.7 MB | | | 128 MB |
-| `fokker_ev_stec.glb` | 4.19 MB | | | 150 MB |
+| Textures, decoded with mips | 70.0 MB | | | 128 MB |
+| `fokker_ev_stec.glb` | 8.94 MB | | | 150 MB |
 
 LOD distances (`extras.fsim.lods`): LOD0 to 40 m, LOD1 to 200 m, LOD2 beyond. LOD1/LOD2 are made
 with Blender's Decimate modifier (35 % and 10 %); parts smaller than 0.25 m are dropped at LOD2.
-Textures (6, all embedded PNG): lozenge 1024, wing paint 512, propeller wood 256, markings atlas
-2048 x 1024, dials atlas 2048 x 1024, gun jacket 256. No normal maps in this version.
+Textures (7, all embedded PNG): skin atlas 2048 (colour), 2048 (relief), 1024 (roughness), propeller
+wood 256, markings atlas 2048 x 1024, dials atlas 2048 x 1024, gun jacket 256.
 
 ## Deviations from the task's spec and limits of this version
 
@@ -348,7 +372,6 @@ Textures (6, all embedded PNG): lozenge 1024, wing paint 512, propeller wood 256
 - The cockpit fit is the typical fit of the type, not taken from the plan (the plan shows only the
   outline). All rows marked "verify" in the coverage table need a cockpit reference.
 - Triangle counts are far below the proposed limits; the shapes of a fabric-and-tube aircraft of
-  1918 need no more. Surface detail (rib tapes, stitching, panel lines, wear) is not baked into
-  normal maps yet.
+  1918 need no more; rib tapes, stitching, joints and wear are in the skin atlas ("Surface").
 - The collision term "convex hull" (`COL_Hull`) is part of this contract and is the only use of
   that word here.

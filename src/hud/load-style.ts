@@ -10,6 +10,7 @@ const HEAD: readonly (readonly [id: string, label: string, color: string])[] = [
 ];
 const TAIL: readonly (readonly [id: string, label: string, color: string])[] = [
   ['gear', 'Gear', '#a1887f'],
+  ['brake_chute', 'Brake chute', '#ff8a65'],
   ['hull', 'Hull', '#90a4ae'],
   ['obstacle', 'Obstacles', '#8d6e63'],
   ['foliage', 'Foliage', '#9ccc65'],

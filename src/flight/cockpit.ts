@@ -30,6 +30,8 @@ export interface CockpitControls {
   readonly gearLever: 'up' | 'down';
   /** Airbrake switch, 0 in or 1 out; undefined without airbrakes (panels or surfaces used as such). */
   readonly airbrake?: number;
+  /** Handle of the brake parachute; undefined without one. There is one parachute a flight. */
+  readonly brakeChute?: 'stowed' | 'streamed' | 'dropped';
   /**
    * The throttle key was let go at the stop of full dry thrust, so the next press goes on into the
    * afterburner (as lifting the lever over its stop does). Only with an afterburner.
@@ -72,6 +74,7 @@ export function initialCockpit(airframe: Airframe, start: 'air' | 'ground'): Coc
       ? { airbrake: 0 }
       : {}),
     ...(airframe.data.engines.some(isTurbofan) ? { afterburnerGate: false } : {}),
+    ...(airframe.data.brakeChute === undefined ? {} : { brakeChute: 'stowed' as const }),
     stick: { pitch: 0, roll: 0 },
     stickHeld: { pitch: 0, roll: 0 },
     pedals: 0,
@@ -139,6 +142,15 @@ export function updateCockpit(
     ...(c.airbrake === undefined
       ? {}
       : { airbrake: cmd.airbrakeToggle ? 1 - c.airbrake : c.airbrake }),
+    ...(c.brakeChute === undefined
+      ? {}
+      : {
+          brakeChute: !cmd.brakeChute
+            ? c.brakeChute
+            : c.brakeChute === 'stowed'
+              ? ('streamed' as const)
+              : ('dropped' as const),
+        }),
     ...(c.afterburnerGate === undefined
       ? {}
       : {

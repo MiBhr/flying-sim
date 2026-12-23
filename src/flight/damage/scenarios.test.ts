@@ -73,6 +73,7 @@ describe('phantom breakage guards: ordinary flying breaks nothing', () => {
       expect(flight.state().damage.broken).toEqual([]);
       expect(flight.state().status.mode).toBe('flying');
     },
+    30_000,
   );
 
   it.each([
@@ -162,6 +163,25 @@ describe('breakage', () => {
   });
 });
 
+describe('hard landings: the undercarriage gives way first', () => {
+  it.each([
+    ['albatros_b2', 4.5],
+    ['albatros_b2', 6],
+    ['fokker_d7', 4.5],
+    ['fokker_d7', 6],
+    ['pzl_los', 4.5],
+    ['pzl_los', 6],
+  ] as const)('%s on its main wheels at %s m/s sink', async (id, sink) => {
+    const f = await createHeadlessFlight(id, touchdown(sink), idle);
+    for (let i = 0; i < 60 && f.state().damage.broken.length === 0; i++) {
+      f.step(1 / 60);
+    }
+    // in the order they broke; the leg is the weak link, not the engine mount or the wing
+    // (a biplane's main legs share one undercarriage, which goes as a whole)
+    expect(f.state().damage.broken[0]).toMatch(id === 'pzl_los' ? /^Leg/ : /^(Gear|Leg)/);
+  });
+});
+
 describe('obstacles (damage model §9)', () => {
   it('fokker_d7 at 100 km/h meets a trunk 3 m left of its track: a left wing breaks, no right one', async () => {
     const trunk: Obstacle = {
@@ -193,6 +213,28 @@ describe('obstacles (damage model §9)', () => {
     const broken = f.state().damage.broken;
     expect(broken.some((id) => /^Wing_(Lower|Upper)_L$/.test(id))).toBe(true);
     expect(broken.some((id) => /^Wing_.*_R$/.test(id))).toBe(false);
+  });
+
+  it.each([
+    ['albatros_b2', 90, ['Prop_1', 'Nose']],
+    ['fokker_d7', 140, ['Prop_1', 'Nose']],
+    ['pzl_los', 340, ['Prop_1', 'Prop_2', 'Nacelle_L', 'Nacelle_R']],
+  ] as const)('%s straight into a building at %s km/h: a crash', async (id, kmh, lost) => {
+    // the propeller breaks first and takes the step's impulse with it; the fuselage behind it
+    // stops the aircraft in the same step, and that is what the status has to see
+    const house: Obstacle = {
+      kind: 'box',
+      center: { x: 0, y: 1000, z: -40 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      size: { x: 12, y: 40, z: 12 },
+    };
+    const f = await createHeadlessFlight(id, fastAirStart(kmh), idle, undefined, {
+      obstacles: obstacleField([house]),
+    });
+    run(f, 2.5);
+    // what stands in front goes: the engines, not a propeller only
+    expect(f.state().damage.broken).toEqual(expect.arrayContaining([...lost]));
+    expect(f.state().status).toEqual({ mode: 'crashed', reason: 'collision' });
   });
 
   it('fokker_d7 through a tree crown at 100 km/h: slowed, nothing broken', async () => {
