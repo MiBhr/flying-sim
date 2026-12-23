@@ -1,9 +1,8 @@
 // The map's buildings and trees as obstacles (damage model spec §9): the same buildings and trees
-// that are drawn (USF terrain features, src/trees.ts), looked up round the aircraft as it flies.
+// that are drawn (USF terrain features and vegetation), looked up round the aircraft as it flies.
 
 import { quatFromAxisAngle, UsfError, type Vec3 } from '@usf/core';
-import type { Building, Terrain } from '@usf/terrain';
-import type { MapTrees, Tree } from '../../trees.js';
+import type { Building, RoofWing, Terrain, Tree, Vegetation } from '@usf/terrain';
 import { type Obstacle, type ObstacleField, obstacleBounds } from './field.js';
 
 /**
@@ -18,22 +17,23 @@ const TREE_SHAPE = {
 
 export function treeObstacles(tree: Tree): Obstacle[] {
   const s = TREE_SHAPE[tree.kind];
+  const { x, y, z } = tree.position;
   const crown: Obstacle = {
     kind: 'crown',
-    center: { x: tree.x, y: tree.y + s.crownY * tree.heightM, z: tree.z },
+    center: { x, y: y + s.crownY * tree.heightM, z },
     radii: {
       x: s.crownRxz * tree.crownM,
       y: s.crownRy * tree.heightM,
       z: s.crownRxz * tree.crownM,
     },
   };
-  if (tree.bush === true) {
+  if (tree.bush) {
     return [crown];
   }
   return [
     {
       kind: 'trunk',
-      base: { x: tree.x, y: tree.y, z: tree.z },
+      base: { x, y, z },
       heightM: s.crownY * tree.heightM,
       radiusM: s.trunkR * tree.crownM,
     },
@@ -101,7 +101,29 @@ function rectangles(outline: readonly { readonly u: number; readonly v: number }
   return [...done, ...open];
 }
 
-/** A building as boxes standing on its base: the walls, and steps narrowing to the ridge. */
+/** The gabled roof of one wing as boxes narrowing to its ridge: the roof that is drawn. */
+function wingObstacles(w: RoofWing, eavesM: number): Obstacle[] {
+  const [a, b, c, d] = w.corners;
+  const widthM = Math.hypot(b.x - a.x, b.z - a.z);
+  const lengthM = Math.hypot(c.x - b.x, c.z - b.z);
+  const rotation = quatFromAxisAngle({ x: 0, y: 1, z: 0 }, Math.atan2(b.z - c.z, c.x - b.x));
+  const stepM = w.riseM / ROOF_STEPS;
+  return Array.from(
+    { length: ROOF_STEPS },
+    (_, k): Obstacle => ({
+      kind: 'box',
+      center: {
+        x: (a.x + b.x + c.x + d.x) / 4,
+        y: a.y + eavesM + (k + 0.5) * stepM,
+        z: (a.z + b.z + c.z + d.z) / 4,
+      },
+      rotation,
+      size: { x: lengthM, y: stepM, z: widthM * (1 - (k + 0.5) / ROOF_STEPS) },
+    }),
+  );
+}
+
+/** A building as boxes standing on its base: the walls, and the roofs of its wings. */
 export function buildingObstacles(b: Building): Obstacle[] {
   const points = b.footprint;
   let longest = 0;
@@ -136,16 +158,7 @@ export function buildingObstacles(b: Building): Obstacle[] {
     })),
   );
   const out = slabs.map((r) => box(r, 0, b.eavesM));
-  if (b.roof === 'gabled') {
-    const rise = (b.heightM - b.eavesM) / ROOF_STEPS;
-    for (const r of slabs) {
-      for (let k = 0; k < ROOF_STEPS; k++) {
-        const inset = ((r.v1 - r.v0) / 2) * ((k + 0.5) / ROOF_STEPS);
-        const y = b.eavesM + k * rise;
-        out.push(box({ ...r, v0: r.v0 + inset, v1: r.v1 - inset }, y, y + rise));
-      }
-    }
-  }
+  out.push(...b.wings.flatMap((w) => wingObstacles(w, b.eavesM)));
   return out;
 }
 
@@ -167,7 +180,7 @@ const FAR_M = 1e6;
  */
 export function mapObstacles(
   terrain: Pick<Terrain, 'buildingsNear'>,
-  trees: Pick<MapTrees, 'near'>,
+  vegetation: Pick<Vegetation, 'treesNear'>,
 ): ObstacleField {
   const cache = new WeakMap<object, readonly Bounded[]>();
   const shapes = <T extends object>(of: T, make: (of: T) => Obstacle[]): readonly Bounded[] => {
@@ -188,8 +201,10 @@ export function mapObstacles(
         return [];
       }
       let buildings: readonly Building[];
+      let trees: readonly Tree[];
       try {
         buildings = terrain.buildingsNear({ x, y: 0, z }, radiusM);
+        trees = vegetation.treesNear({ x, y: 0, z }, radiusM);
       } catch (error) {
         if (error instanceof UsfError && error.code === 'terrain/outside-guard') {
           return [];
@@ -214,7 +229,7 @@ export function mapObstacles(
       for (const b of buildings) {
         add(shapes(b, buildingObstacles));
       }
-      for (const t of trees.near(x, z, radiusM)) {
+      for (const t of trees) {
         add(shapes(t, treeObstacles));
       }
       return found;

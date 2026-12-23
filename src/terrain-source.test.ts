@@ -19,9 +19,13 @@ describe('terrain source', () => {
     const asked: string[] = [];
     const source = await chooseTerrainSource(BASE, async (url) => {
       asked.push(url);
-      return bytes(JSON.stringify(manifest));
+      return url.endsWith('tileset.json') ? bytes(JSON.stringify(manifest)) : undefined;
     });
-    expect(asked).toEqual([`${BASE}${terrainUrl()}tileset.json`]);
+    expect(asked).toEqual([
+      `${BASE}${terrainUrl()}tileset.json`,
+      `${BASE}${terrainUrl()}inserts/inserts.json`,
+    ]);
+    expect(source.overlays).toEqual([]);
     expect(source.real).toBe(true);
     expect(source.baseUrl).toBe(`${BASE}${terrainUrl()}`);
     expect(source.tileset.bounds).toEqual(manifest.bounds);
@@ -41,13 +45,41 @@ describe('terrain source', () => {
     };
     const layers = { ...manifest.layers, imagery };
     const source = await chooseTerrainSource(BASE, async (url) =>
-      url.endsWith('.json') ? bytes(JSON.stringify({ ...manifest, layers })) : undefined,
+      url.endsWith('tileset.json') ? bytes(JSON.stringify({ ...manifest, layers })) : undefined,
     );
     expect(source.summary).toMatch(/GUGiK/);
     const terrain = createWorldTerrain(source);
     terrain.ready().catch(() => undefined);
     expect(terrain.imagery).toBeDefined();
     terrain.dispose();
+  });
+
+  it('with fine ground beside the tileset: its overlays, read from their own folder', async () => {
+    const inserts = {
+      format: 'usf-terrain-overlays',
+      version: 1,
+      id: 'fine-ground',
+      overlays: [
+        {
+          id: 'field',
+          footprint: { kind: 'raster' },
+          blendM: 200,
+          operations: [
+            {
+              op: 'height.replace',
+              raster: {
+                path: 'field.usfg',
+                bounds: { westDeg: 15.7, southDeg: 50.8, eastDeg: 15.8, northDeg: 50.9 },
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const source = await chooseTerrainSource(BASE, async (url) =>
+      bytes(JSON.stringify(url.endsWith('inserts.json') ? inserts : manifest)),
+    );
+    expect(source.overlays.map((o) => o.id)).toEqual(['fine-ground']);
   });
 
   it.each([

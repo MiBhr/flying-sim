@@ -6,6 +6,8 @@ import {
   createHttpTileFetcher,
   createSyntheticTileset,
   type GeoBounds,
+  type OverlaySet,
+  parseOverlaySet,
   parseTilesetManifest,
   type TileFetcher,
   type TilesetManifest,
@@ -18,6 +20,8 @@ export interface TerrainSource {
   readonly tileset: TilesetManifest;
   readonly baseUrl: string;
   readonly fetchTile: TileFetcher;
+  /** Fine ground at the airfields (USF ADR 0024), where it has been generated. */
+  readonly overlays: readonly OverlaySet[];
   /** One line naming the sources, always on screen. */
   readonly summary: string;
   /** Texts the page has to show with the terrain, in full. */
@@ -70,9 +74,18 @@ export function syntheticSource(field: FieldId = FIELD.id): TerrainSource {
     tileset: set.manifest,
     baseUrl: set.baseUrl,
     fetchTile: set.fetchTile,
+    overlays: [],
     summary: 'Terrain: synthetic relief',
     credits: ['Terrain: synthetic relief – the real tiles are not generated (see README).'],
   };
+}
+
+/** A JSON file, or undefined when it is not there. */
+async function fetchJson(fetchTile: TileFetcher, url: string): Promise<unknown> {
+  const file = await fetchTile(url);
+  const text = file === undefined ? '' : new TextDecoder().decode(file);
+  // Vite answers a missing file with the app's page
+  return text.trimStart().startsWith('{') ? JSON.parse(text) : undefined;
 }
 
 /** The real tileset under `pageUrl` if it is served there, else the synthetic relief. */
@@ -82,18 +95,18 @@ export async function chooseTerrainSource(
   field: FieldId = FIELD.id,
 ): Promise<TerrainSource> {
   const baseUrl = new URL(terrainUrl(field), pageUrl).href;
-  const file = await fetchTile(`${baseUrl}tileset.json`);
-  const text = file === undefined ? '' : new TextDecoder().decode(file);
-  // Vite answers a missing file with the app's page
-  if (!text.trimStart().startsWith('{')) {
+  const manifest = await fetchJson(fetchTile, `${baseUrl}tileset.json`);
+  if (manifest === undefined) {
     return syntheticSource(field);
   }
-  const tileset = parseTilesetManifest(JSON.parse(text));
+  const tileset = parseTilesetManifest(manifest);
+  const inserts = await fetchJson(fetchTile, `${baseUrl}inserts/inserts.json`);
   return {
     real: true,
     tileset,
     baseUrl,
     fetchTile,
+    overlays: inserts === undefined ? [] : [parseOverlaySet(inserts, `${baseUrl}inserts/`)],
     summary:
       'Terrain: © DLR e.V., Airbus Defence and Space GmbH, Copernicus, ESA; © ESA WorldCover 2021' +
       (tileset.layers.features === undefined ? '' : '; © OpenStreetMap contributors') +

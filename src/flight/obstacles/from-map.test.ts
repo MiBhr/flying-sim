@@ -1,7 +1,6 @@
 import { quatRotateVec3, UsfError, type Vec3 } from '@usf/core';
-import type { Building } from '@usf/terrain';
+import type { Building, RoofWing, Tree } from '@usf/terrain';
 import { describe, expect, it } from 'vitest';
-import type { Tree } from '../../trees.js';
 import type { Obstacle } from './field.js';
 import { buildingObstacles, mapObstacles, treeObstacles } from './from-map.js';
 
@@ -28,8 +27,18 @@ function building(
     up: UP,
     heightM,
     eavesM: heightM,
+    wings: [],
     ...o,
   };
+}
+
+/** A roof over a rectangle of the unturned outline; its ridge runs from the side p–q to the opposite one. */
+function wing(corners: readonly (readonly [number, number])[], riseM: number): RoofWing {
+  const [a, b, c, d] = corners.map(([x, z]) => ({ x: 3000 + x, y: 5, z: -2000 + z }));
+  if (a === undefined || b === undefined || c === undefined || d === undefined) {
+    throw new Error('a wing has four corners');
+  }
+  return { corners: [a, b, c, d], riseM };
 }
 
 const L_SHAPE = [
@@ -108,7 +117,22 @@ describe('buildingObstacles', () => {
         [14, 8],
         [14, 0],
       ],
-      { roof: 'gabled', heightM: 9, eavesM: 6 },
+      {
+        roof: 'gabled',
+        heightM: 9,
+        eavesM: 6,
+        wings: [
+          wing(
+            [
+              [0, 0],
+              [0, 8],
+              [14, 8],
+              [14, 0],
+            ],
+            3,
+          ),
+        ],
+      },
       0,
     );
     const list = boxes(b);
@@ -116,17 +140,60 @@ describe('buildingObstacles', () => {
     expect([at(0.2, 5.9), at(4, 8.9)]).toEqual([true, true]);
     expect([at(0.2, 6.5), at(1, 8.5), at(4, 9.1)]).toEqual([false, false, false]);
   });
+
+  it('an L with two gables: every wing has its own ridge, across the other', () => {
+    const b = building(
+      L_SHAPE,
+      {
+        roof: 'gabled',
+        heightM: 9,
+        eavesM: 6,
+        wings: [
+          // over the short wing, ridge along z; over the long one, ridge along x, into the first
+          wing(
+            [
+              [6, 10],
+              [0, 10],
+              [0, 0],
+              [6, 0],
+            ],
+            3,
+          ),
+          wing(
+            [
+              [20, 0],
+              [20, 4],
+              [3, 4],
+              [3, 0],
+            ],
+            2,
+          ),
+        ],
+      },
+      0,
+    );
+    const list = boxes(b);
+    const at = (x: number, z: number, y: number) =>
+      inside(list, { x: 3000 + x, y: 5 + y, z: -2000 + z });
+    expect([at(3, 9, 8.9), at(3, 1, 8.9), at(15, 2, 7.9)]).toEqual([true, true, true]);
+    // beside the ridges, above the lower one, and over the open corner
+    expect([at(0.3, 9, 8), at(15, 0.2, 7), at(15, 2, 8.1), at(12, 8, 7)]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
 });
 
 const TREE: Tree = {
   kind: 'conifer',
-  x: 3010,
-  y: 42,
-  z: -2000,
+  position: { x: 3010, y: 42, z: -2000 },
   heightM: 20,
   crownM: 7,
   yawRad: 0,
   shade: 0.5,
+  bush: false,
 };
 
 describe('treeObstacles', () => {
@@ -158,7 +225,7 @@ describe('mapObstacles', () => {
           return [b];
         },
       },
-      { near: () => [TREE] },
+      { treesNear: () => [TREE] },
     );
     const all = field.near(...around(3005, 25, -2000, 30));
     expect(all.filter((o) => o.kind === 'box').length).toBeGreaterThan(0);
@@ -179,7 +246,7 @@ describe('mapObstacles', () => {
             throw new UsfError(code, 'x');
           },
         },
-        { near: () => [TREE] },
+        { treesNear: () => [TREE] },
       );
     const box = around(0, 0, 0, 5);
     expect(failing('terrain/outside-guard').near(...box)).toEqual([]);
@@ -193,7 +260,7 @@ describe('mapObstacles', () => {
           throw new Error('asked');
         },
       },
-      { near: () => [] },
+      { treesNear: () => [] },
     );
     expect(field.near(...around(7e33, 3e35, -1e35, 5))).toEqual([]);
     expect(field.near({ x: Number.NaN, y: 0, z: 0 }, { x: 1, y: 1, z: 1 })).toEqual([]);

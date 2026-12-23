@@ -2,7 +2,7 @@
 
 import { BRIGHT_STARS } from '@usf/astronomy/data/bright-stars';
 import type { InputReader, Vec3 } from '@usf/core';
-import { createEnvironmentSystem } from '@usf/environment';
+import { createEnvironmentSystem, getEnvironment } from '@usf/environment';
 import { createInput } from '@usf/input';
 import { createBasicIntegrator, createPhysicsSystem } from '@usf/physics';
 import {
@@ -16,10 +16,10 @@ import {
 // Experimental in USF 0.6.0: outside the render contracts, may change in any release.
 import { VolumetricCloudsProto } from '@usf/render/experimental';
 import { Fog, Moon, SkyDome, StarField, SunLight } from '@usf/render/sky';
-import { TerrainLayer } from '@usf/render/terrain';
+import { TerrainLayer, VegetationLayer } from '@usf/render/terrain';
 import type { System } from '@usf/runtime';
 import { createAnimationFrameDriver, createSimulationLoop } from '@usf/runtime';
-import { createTerrainStepGate, type TerrainAnchor } from '@usf/terrain';
+import { createTerrainStepGate, createVegetation, type TerrainAnchor } from '@usf/terrain';
 import { UsfProvider, useFrameCallback, useWorld } from '@usf/ui';
 import { createWorld, type Entity, LocalTransform } from '@usf/world';
 import { type ReactNode, StrictMode, useState } from 'react';
@@ -76,13 +76,10 @@ import {
 } from './terrain.js';
 import { TerrainCover, uncover } from './terrain-loading.js';
 import { chooseTerrainSource } from './terrain-source.js';
-import { TreeLayer } from './tree-renderer.js';
-import { MapTrees, treesOf } from './trees.js';
-import { WoodTrees } from './woods.js';
 
 // One aircraft per page load, chosen with ?aircraft=<id> (the picker below reloads the page).
 const aircraft = aircraftFromSearch(window.location.search);
-// Profiling switches (?off=clouds,shadows,terrain,trees,minimap,
+// Profiling switches (?off=clouds,shadows,terrain,trees,fine,minimap,
 // surfaces,reflections,adaptive): leave a part of the scene out to see what it costs.
 const OFF = new Set((new URLSearchParams(window.location.search).get('off') ?? '').split(','));
 // The aircraft's model and the close-up textures of the ground.
@@ -108,7 +105,7 @@ const CLOUD_SETTINGS = {
 // and buildings, and its trees. Round the aircraft all of it is loaded before a step uses it (the
 // step gate below).
 const terrainSource = await chooseTerrainSource(document.baseURI);
-const terrain = createWorldTerrain(terrainSource);
+const terrain = createWorldTerrain(terrainSource, !OFF.has('fine'));
 const guardAt = (position: Vec3): TerrainAnchor => ({
   position,
   guardRadiusM: 2000,
@@ -118,10 +115,9 @@ terrain.setGuard([guardAt({ x: 0, y: 0, z: 0 })]);
 await waitForGuard(terrain);
 const ground = terrainGround(terrain);
 const groundHeight = (x: number, z: number): number => ground(x, z).heightM;
-const trees = new MapTrees(terrain, groundHeight);
-const woods = new WoodTrees(terrain, groundHeight);
+const vegetation = createVegetation(terrain);
 // the buildings and trees the aircraft and its debris can hit (damage model §9)
-const obstacles = mapObstacles(terrain, treesOf([trees, woods]));
+const obstacles = mapObstacles(terrain, vegetation);
 
 // The flight model: aircraft with flight data fly, from the runway of their field (src/home.ts) on their wheels,
 // or with ?start=air from 1000 m above it on the same heading; the others are shown at the start
@@ -395,6 +391,10 @@ function StatusLine({ craft }: { readonly craft: Entity }): ReactNode {
   return <p className="flight-status">{text}</p>;
 }
 
+/** The Sun's shadow box follows the aircraft (USF ADR 0017). */
+const SUN_SHADOW = OFF.has('shadows') ? false : { focus: scene.craft, ...SHADOW_BOX };
+const sunDirection = () => getEnvironment(world)?.sky.sun.directionWorld;
+
 const container = document.getElementById('root');
 if (container === null) {
   throw new Error('flying-sim: #root element missing');
@@ -422,18 +422,11 @@ createRoot(container).render(
           <RunwaySurface terrain={terrain} />
         )}
         {!OFF.has('trees') && (
-          <TreeLayer
-            trees={trees}
-            woods={woods}
-            groundHeight={groundHeight}
-            craft={scene.craft}
-            shadowBox={OFF.has('shadows') ? undefined : SHADOW_BOX}
-          />
+          <VegetationLayer vegetation={vegetation} sun={sunDirection} shadow={SUN_SHADOW} />
         )}
         <SkyDome />
         {!OFF.has('reflections') && <SkyEnvironment />}
-        {/* the Sun's shadow box follows the aircraft (USF ADR 0017) */}
-        <SunLight shadow={OFF.has('shadows') ? false : { focus: scene.craft, ...SHADOW_BOX }} />
+        <SunLight shadow={SUN_SHADOW} />
         <Moon />
         <StarField catalog={BRIGHT_STARS} />
         {!OFF.has('clouds') && <VolumetricCloudsProto settings={CLOUD_SETTINGS} />}
