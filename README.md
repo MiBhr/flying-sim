@@ -28,9 +28,9 @@ In an existing clone without the submodule: `git submodule update --init`.
 
 ## How USF is used (USF Blueprint 2.9.0, OD-15)
 
-- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.12.0`).
+- USF is a git submodule in `vendor/usf`, pinned to a release tag (now `v0.14.0`).
 - `vendor/usf/packages/*` are part of this project's npm workspaces; the app depends on
-  `@usf/*` at the exact version (`0.12.0`).
+  `@usf/*` at the exact version (`0.14.0`).
 - No library build: the USF packages export TypeScript source, which Vite and `tsc` use directly.
 - The peer libraries (React, three.js, React Three Fiber) and the type packages use the exact
   versions pinned in USF's root `package.json`; `tsconfig.json` extends USF's strict base config.
@@ -120,11 +120,12 @@ The world is the real ground of two regions, 14–17° E, 50–52° N round Jele
 
 | What | Source |
 |---|---|
-| Heights | Copernicus GLO-30 |
+| Heights | Copernicus GLO-30; 4 × 4 km round Jelenia Góra and Malbork laser-scanned heights of GUGiK, a point every 2.4 m |
 | Woods, fields, towns, water (about 10 m) | ESA WorldCover 2021 |
 | Roads, railways, rivers, lakes, runways, buildings, single trees and tree rows | OpenStreetMap (Dolnośląskie, Liberecký and Královéhradecký kraj; west of Liberecký kraj, 14–14.7° E, the ground and land cover are there but the map features are not); Pomorskie, Warmińsko-Mazurskie and Kujawsko-Pomorskie round Malbork |
 
-It is the present-day map. Most buildings have no height or roof shape in the source, and trees no
+It is the present-day map. Windows, doors, roof tiles, road markings and sleepers are typical of the kind of building
+or road, not mapped (USF ADR 0025). Most buildings have no height or roof shape in the source, and trees no
 size or species: those are defaults by kind. The map has the woods as areas, not their single trees:
 where each stands, its kind and its size are assumed (below). There are no bridges or embankments, and the world ends as a flat sea level at the region's edge
 (72 km west of Liberec, 126 km west of Jelenia Góra).
@@ -165,23 +166,21 @@ by this app:
   standard one of ICAO Annex 14), the paved ends at Malbork being 125 m each, and the taxiways and
   aprons there being concrete, as OpenStreetMap does not name their surface. USF has one colour for
   unnamed and grass aeroways, so the grass strips elsewhere in that region look like concrete too.
-- **Woods** (`src/woods.ts`): trees wherever the land-cover class is trees, bushes where it is
+- **Woods** (USF `createVegetation` and `VegetationLayer`): trees wherever the land-cover class is trees, bushes where it is
   shrubland, always the same ones for the same map, off the mapped roads, railways, waters, runways
   and buildings. Assumed, not mapped: about 145 trees a hectare (real woods have several times
   more), broadleaves 13–22 m and conifers 16–26 m high, lower ones at the edges, stands of each kind
-  about 150 m across, and nearly only conifers above about 700 m. To be replaced by USF's vegetation
-  layer. Within 80 m a tree is a full model, past that a picture of it on a card
-  (`src/tree-impostors.ts`), and past 600 m ever fewer of a wood's trees are drawn, with wider crowns.
+  about 150 m across, and nearly only conifers above about 700 m. Within 80 m a tree is a full model, past that a picture of it on a card, and past 600 m ever fewer of a wood's trees are drawn, with wider crowns.
 - **Light** (`src/sky-environment.tsx`): the sky lights the shaded sides and is reflected in metal,
   paint and glass; it follows the Sun's height. Where an aircraft's model file carries ambient occlusion,
   its corners and gaps get less of this light, but not less of the Sun's.
-- **Shadows**: real ones in a 40 m box round the aircraft; trees outside it have soft drawn ones
-  (`src/tree-shadows.ts`). Buildings cast none outside the box.
+- **Shadows**: real ones in a 40 m box round the aircraft; trees outside it have soft drawn ones.
+  Buildings cast none outside the box.
 - **Resolution** (`src/adaptive-resolution.tsx`): on screens with more than one pixel per CSS pixel
   it drops in steps while frames are slow, and never below one.
 
 To see what a part costs, leave it out with `?off=` and any of `clouds`, `shadows`, `terrain`,
-`trees`, `minimap`, `surfaces`, `reflections`, `adaptive`, separated by commas.
+`trees`, `fine` (the fine ground), `minimap`, `surfaces`, `reflections`, `adaptive`, separated by commas.
 
 ### Terrain tiles
 

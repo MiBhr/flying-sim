@@ -50,14 +50,18 @@ export function locationToWorld(
 /** Above sea level of the world plane y = 0 at the home field, m (for the air's density). */
 export const DATUM_ALTITUDE_M = FIELD_LOCATION.altitudeM;
 
-/** The terrain of the world frame from `source`, as it is. */
-export function createWorldTerrain(source: TerrainSource = syntheticSource()): Terrain {
+/** The terrain of the world frame from `source`; without `fineGround`, only its tiles of about 30 m. */
+export function createWorldTerrain(
+  source: TerrainSource = syntheticSource(),
+  fineGround = true,
+): Terrain {
   return createTerrain({
     frame: WORLD_FRAME,
     tileset: source.tileset,
     baseUrl: source.baseUrl,
     fetchTile: source.fetchTile,
     composition: {
+      overlays: fineGround ? source.overlays : [],
       surface: { kind: source.tileset.layers.imagery === undefined ? 'classes' : 'imagery' },
     },
   });
